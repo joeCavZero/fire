@@ -1,5 +1,6 @@
 use crate::core::*;
 use crate::lexer::*;
+use crate::parser::parse_declaration_statement::*;
 use crate::parser::parse_function_literal::*;
 use crate::parser::parse_function_params::*;
 use crate::parser::parse_module_literal::*;
@@ -14,21 +15,23 @@ use crate::parser::parser_utils::*;
 pub fn parse_expression(
     ptokens: &mut FirePeekablePositionedToken,
 ) -> Result<FirePositionedExpression, FireError> {
-    parse_expression_bp(ptokens, 0, true)
+    parse_expression_bp(ptokens, 0, false)
 }
 
-pub fn parse_expression_before_as(
+/// Parses the value of an expression statement: stops before an `as` that
+/// starts an `as` declaration (`expr as name, ...;`). Any other `as` converts.
+pub fn parse_expression_before_as_declaration(
     ptokens: &mut FirePeekablePositionedToken,
 ) -> Result<FirePositionedExpression, FireError> {
-    parse_expression_bp(ptokens, 0, false)
+    parse_expression_bp(ptokens, 0, true)
 }
 
 fn parse_expression_bp(
     ptokens: &mut FirePeekablePositionedToken,
     min_bp: u8,
-    allow_as: bool,
+    stop_at_as_declaration: bool,
 ) -> Result<FirePositionedExpression, FireError> {
-    let mut left = match parse_prefix_expression(ptokens) {
+    let mut left = match parse_prefix_expression(ptokens, stop_at_as_declaration) {
         Ok(expr) => expr,
         Err(e) => {
             return Err(e.push(FireError::SyntaxError(
@@ -64,7 +67,8 @@ fn parse_expression_bp(
                 }
             };
 
-            let right = match parse_expression_bp(ptokens, operation_bp + 1, allow_as) {
+            let right = match parse_expression_bp(ptokens, operation_bp + 1, stop_at_as_declaration)
+            {
                 Ok(expression) => expression,
                 Err(e) => {
                     return Err(e.push(infix_operation_hint(&operation_token)).push(
@@ -102,7 +106,7 @@ fn parse_expression_bp(
             _ => false,
         };
 
-        if is_as && !allow_as {
+        if is_as && stop_at_as_declaration && is_as_declaration_ahead(ptokens) {
             break;
         }
 
@@ -114,7 +118,31 @@ fn parse_expression_bp(
 
         ptokens.next();
 
-        let right = match parse_expression_bp(ptokens, right_bp, allow_as) {
+        if is_as {
+            let target = match parse_conversion_target(ptokens, &operator_token) {
+                Ok(target) => target,
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing parse_expression".to_string(),
+                    )));
+                }
+            };
+
+            let position = left.position.clone();
+
+            left = FirePositioned {
+                value: FireExpression::Binary {
+                    left: Box::new(left),
+                    operator: op,
+                    right: Box::new(target),
+                },
+                position,
+            };
+
+            continue;
+        }
+
+        let right = match parse_expression_bp(ptokens, right_bp, stop_at_as_declaration) {
             Ok(expr) => expr,
             Err(e) => {
                 return Err(e.push(FireError::SyntaxError(
@@ -140,6 +168,7 @@ fn parse_expression_bp(
 
 fn parse_prefix_expression(
     ptokens: &mut FirePeekablePositionedToken,
+    stop_at_as_declaration: bool,
 ) -> Result<FirePositionedExpression, FireError> {
     let token = match ptokens.peek() {
         Some(t) => *t,
@@ -152,7 +181,7 @@ fn parse_prefix_expression(
         FireToken::Minus => {
             ptokens.next();
 
-            let value = match parse_expression_bp(ptokens, 13, true) {
+            let value = match parse_expression_bp(ptokens, 13, stop_at_as_declaration) {
                 Ok(expr) => expr,
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(
@@ -173,7 +202,7 @@ fn parse_prefix_expression(
         FireToken::Exclamation => {
             ptokens.next();
 
-            let value = match parse_expression_bp(ptokens, 13, true) {
+            let value = match parse_expression_bp(ptokens, 13, stop_at_as_declaration) {
                 Ok(expr) => expr,
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(
@@ -194,7 +223,7 @@ fn parse_prefix_expression(
         FireToken::Try => {
             ptokens.next();
 
-            let value = match parse_expression_bp(ptokens, 0, true) {
+            let value = match parse_expression_bp(ptokens, 0, stop_at_as_declaration) {
                 Ok(expression) => expression,
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(
@@ -214,7 +243,7 @@ fn parse_prefix_expression(
             let elsing = if has_else {
                 ptokens.next();
 
-                match parse_expression_bp(ptokens, 0, true) {
+                match parse_expression_bp(ptokens, 0, stop_at_as_declaration) {
                     Ok(expression) => Some(Box::new(expression)),
                     Err(e) => {
                         return Err(e.push(FireError::SyntaxError(
@@ -935,6 +964,87 @@ fn infix_operation_hint(operation_token: &FirePositionedToken) -> FireError {
         ),
         operation_token.position.clone(),
     )
+}
+
+/// The target of a conversion (`value as T`) is always a type expression:
+/// `as int`, `as [string]`, `as Point`, `as geometry:Point`.
+fn parse_conversion_target(
+    ptokens: &mut FirePeekablePositionedToken,
+    as_token: &FirePositionedToken,
+) -> Result<FirePositionedExpression, FireError> {
+    if ptokens.peek().is_none() {
+        return Err(FireError::new_positioned_message(
+            "expected a type after 'as'".to_string(),
+            as_token.position.clone(),
+        ));
+    }
+
+    let target = match parse_type_expression(ptokens) {
+        Ok(target) => target,
+        Err(e) => {
+            return Err(e.push(FireError::new_positioned_message(
+                "expected a type after 'as'".to_string(),
+                as_token.position.clone(),
+            )));
+        }
+    };
+
+    if let FireTypeExpression::Type = &target.value {
+        let followed_by_type = match ptokens.peek() {
+            Some(token) => {
+                type_expression_from_token(&token.value).is_some()
+                    || matches!(
+                        &token.value,
+                        FireToken::Identifier(_) | FireToken::LeftBracket
+                    )
+            }
+            None => false,
+        };
+
+        if followed_by_type {
+            return Err(FireError::new_positioned_message(
+                "a conversion target is written without 'type': use 'value as T', not 'value as type T'"
+                    .to_string(),
+                target.position.clone(),
+            ));
+        }
+    }
+
+    Ok(FirePositioned {
+        position: target.position.clone(),
+        value: FireExpression::Type(target),
+    })
+}
+
+/// True when the tokens ahead are `as [const] name [: T] (, name [: T])*`
+/// followed by the end of the statement (';', '}' or end of input).
+fn is_as_declaration_ahead(ptokens: &FirePeekablePositionedToken) -> bool {
+    let mut lookahead = ptokens.clone();
+
+    let as_token = match lookahead.next() {
+        Some(token) => match &token.value {
+            FireToken::As => token,
+            _ => return false,
+        },
+        None => return false,
+    };
+
+    if matches!(lookahead.peek().map(|t| &t.value), Some(FireToken::Const)) {
+        lookahead.next();
+    }
+
+    match parse_variable_names(&mut lookahead, as_token.position.clone()) {
+        Ok(_) => {}
+        Err(_) => return false,
+    }
+
+    match lookahead.peek() {
+        Some(token) => matches!(
+            &token.value,
+            FireToken::Semicolon | FireToken::RightCurlyBrace
+        ),
+        None => true,
+    }
 }
 
 fn token_after_current<'a>(

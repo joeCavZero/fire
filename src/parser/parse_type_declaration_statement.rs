@@ -324,11 +324,15 @@ pub fn parse_type_members(
                 }
 
                 match declaration {
-                    FireBinded::Mutable(FireDeclaration::Var(field)) => {
-                        fields.push(FireBinded::Mutable(field));
+                    FireBinded::Mutable(FireDeclaration::Var(declaration)) => {
+                        for field in split_fields(declaration) {
+                            fields.push(FireBinded::Mutable(field));
+                        }
                     }
-                    FireBinded::Immutable(FireDeclaration::Var(field)) => {
-                        fields.push(FireBinded::Immutable(field));
+                    FireBinded::Immutable(FireDeclaration::Var(declaration)) => {
+                        for field in split_fields(declaration) {
+                            fields.push(FireBinded::Immutable(field));
+                        }
                     }
 
                     FireBinded::Mutable(FireDeclaration::Function(function)) => {
@@ -357,4 +361,27 @@ pub fn parse_type_members(
     }
 
     Ok((fields, functions))
+}
+
+/// `var a, b: int = 1;` in a type body declares one field per name, each with
+/// its own initializer (nil when missing). Field initializers do not see each
+/// other, so splitting the list keeps its meaning.
+fn split_fields(
+    declaration: FirePositionedVariablesDeclaration,
+) -> Vec<FirePositionedVariableDeclaration> {
+    let mut values = declaration.value.values.into_iter();
+
+    declaration
+        .value
+        .names
+        .into_iter()
+        .map(|name| FirePositioned {
+            position: name.name.position.clone(),
+            value: FireVariableDeclaration {
+                name: name.name,
+                type_hint: name.type_hint,
+                value: values.next(),
+            },
+        })
+        .collect()
 }

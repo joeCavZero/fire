@@ -11,7 +11,7 @@ pub type FirePositionedExpression = FirePositioned<FireExpression>;
 pub type FirePositionedTypeExpression = FirePositioned<FireTypeExpression>;
 
 pub type FirePositionedVariableDeclaration = FirePositioned<FireVariableDeclaration>;
-pub type FirePositionedAsDeclaration = FirePositioned<FireAsDeclaration>;
+pub type FirePositionedVariablesDeclaration = FirePositioned<FireVariablesDeclaration>;
 pub type FirePositionedFunctionDeclaration = FirePositioned<FireFunctionDeclaration>;
 pub type FirePositionedTypeDeclaration = FirePositioned<FireTypeDeclaration>;
 pub type FirePositionedModuleDeclaration = FirePositioned<FireModuleDeclaration>;
@@ -31,8 +31,8 @@ pub enum FireAST {
 
 #[derive(Debug, Clone)]
 pub enum FireDeclaration {
-    Var(FirePositionedVariableDeclaration),
-    As(FirePositionedAsDeclaration),
+    /// `var a, b = x, y;`, `const a = x;` and the `x as a, b;` sugar.
+    Var(FirePositionedVariablesDeclaration),
     Function(FirePositionedFunctionDeclaration),
     Type(FirePositionedTypeDeclaration),
     Module(FirePositionedModuleDeclaration),
@@ -62,36 +62,26 @@ pub enum FireStatement {
     Expression(FirePositionedExpression),
 }
 
+/// `a, b = x, y;` or `a, b += x, y;`. Every value is evaluated, left to right,
+/// before any target is assigned. A plain `=` may have fewer values than
+/// targets (the remaining targets receive nil); compound assignments need
+/// exactly one value per target.
 #[derive(Debug, Clone)]
-pub enum FireAssignStatement {
-    Assign {
-        target: FirePositionedExpression,
-        value: FirePositionedExpression,
-    },
-    AddAssign {
-        target: FirePositionedExpression,
-        value: FirePositionedExpression,
-    },
-    SubtractAssign {
-        target: FirePositionedExpression,
-        value: FirePositionedExpression,
-    },
-    MultiplyAssign {
-        target: FirePositionedExpression,
-        value: FirePositionedExpression,
-    },
-    DivideAssign {
-        target: FirePositionedExpression,
-        value: FirePositionedExpression,
-    },
-    PowerAssign {
-        target: FirePositionedExpression,
-        value: FirePositionedExpression,
-    },
-    RemainderAssign {
-        target: FirePositionedExpression,
-        value: FirePositionedExpression,
-    },
+pub struct FireAssignStatement {
+    pub operator: FireAssignOperator,
+    pub targets: Vec<FirePositionedExpression>,
+    pub values: Vec<FirePositionedExpression>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FireAssignOperator {
+    Assign,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Power,
+    Remainder,
 }
 
 #[derive(Debug, Clone)]
@@ -162,11 +152,32 @@ pub struct FireVariableDeclaration {
     pub value: Option<FirePositionedExpression>,
 }
 
+/// A variable list declaration. Every value is evaluated, left to right, before
+/// any name is bound, so `var a, b = b, a;` reads the outer `a` and `b`.
+/// Names without a value are bound to nil; there are never more values than
+/// names (the parser rejects that).
 #[derive(Debug, Clone)]
-pub struct FireAsDeclaration {
+pub struct FireVariablesDeclaration {
+    pub names: Vec<FireVariableName>,
+    pub values: Vec<FirePositionedExpression>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FireVariableName {
     pub name: FirePositioned<String>,
     pub type_hint: Option<FirePositionedTypeExpression>,
-    pub value: FirePositionedExpression,
+}
+
+impl FireVariablesDeclaration {
+    /// One name and at most one value: no temporaries are needed to keep the
+    /// "evaluate everything first" rule.
+    pub fn is_single(&self) -> bool {
+        self.names.len() == 1 && self.values.len() <= 1
+    }
+
+    pub fn value_at(&self, index: usize) -> Option<&FirePositionedExpression> {
+        self.values.get(index)
+    }
 }
 
 #[derive(Debug, Clone)]

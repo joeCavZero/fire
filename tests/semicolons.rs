@@ -132,7 +132,7 @@ fn infix_operations_span_lines() {
     assert_eq!(statements.len(), 1);
     match &statements[0].value {
         FireStatement::Declaration(FireBinded::Mutable(FireDeclaration::Var(declaration))) => {
-            match &declaration.value.value {
+            match declaration.value.values.first() {
                 Some(FirePositioned {
                     value: FireExpression::OperationCall { .. },
                     ..

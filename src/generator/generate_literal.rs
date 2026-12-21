@@ -239,9 +239,17 @@ pub fn generate_module_literal(
             FireBinded::Mutable(declaration) | FireBinded::Immutable(declaration) => declaration,
         };
 
+        if let FireDeclaration::Var(variables) = declaration {
+            match generate_module_member_variables(env, context, variables) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
+            }
+
+            continue;
+        }
+
         let name = match declaration {
-            FireDeclaration::Var(declaration) => declaration.value.name.value.clone(),
-            FireDeclaration::As(declaration) => declaration.value.name.value.clone(),
+            FireDeclaration::Var(_) => unreachable!("module variables are generated above"),
             FireDeclaration::Function(declaration) => declaration.value.name.value.clone(),
             FireDeclaration::Type(declaration) => declaration.value.name.value.clone(),
             FireDeclaration::Module(declaration) => declaration.value.name.value.clone(),
@@ -254,32 +262,7 @@ pub fn generate_module_literal(
         context.push_positioned_instruction(FireInstruction::Duplicate, member_pos.clone());
 
         match declaration {
-            FireDeclaration::Var(declaration) => match &declaration.value.value {
-                Some(value) => match generate_expression(env, context, value) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_literal".to_string(),
-                        )));
-                    }
-                },
-                None => context.push_const_and_const_instruction(
-                    env,
-                    FireValue::Cell(FireCell::Nil),
-                    member_pos.clone(),
-                ),
-            },
-
-            FireDeclaration::As(declaration) => {
-                match generate_expression(env, context, &declaration.value.value) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_literal".to_string(),
-                        )));
-                    }
-                };
-            }
+            FireDeclaration::Var(_) => unreachable!("module variables are generated above"),
 
             FireDeclaration::Function(declaration) => {
                 let value = match generate_function_declaration_value(env, context, declaration) {

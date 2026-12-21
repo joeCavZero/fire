@@ -52,17 +52,14 @@ impl FireConstantPropagationScope {
     }
 
     pub fn record_assignment(&mut self, assignment: &FireAssignStatement) -> Result<(), FireError> {
-        match assignment {
-            FireAssignStatement::Assign { target, .. }
-            | FireAssignStatement::AddAssign { target, .. }
-            | FireAssignStatement::SubtractAssign { target, .. }
-            | FireAssignStatement::MultiplyAssign { target, .. }
-            | FireAssignStatement::DivideAssign { target, .. }
-            | FireAssignStatement::PowerAssign { target, .. }
-            | FireAssignStatement::RemainderAssign { target, .. } => {
-                self.record_assignment_target(target)
+        for target in &assignment.targets {
+            match self.record_assignment_target(target) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
             }
         }
+
+        Ok(())
     }
 
     pub fn replace_identifier(
@@ -103,29 +100,25 @@ impl FireConstantPropagationScope {
     ) -> Result<(), FireError> {
         match declaration {
             FireDeclaration::Var(declaration) => {
-                let name = declaration.value.name.value.clone();
+                // Values were optimized against the bindings in place before the
+                // declaration, so recording every name afterwards is correct.
+                for (index, name) in declaration.value.names.iter().enumerate() {
+                    let name = name.name.value.clone();
 
-                match &declaration.value.value {
-                    Some(expression) => {
-                        if can_propagate_expression(expression) {
-                            return self.set_current_value(name, expression.clone());
+                    let result = match declaration.value.value_at(index) {
+                        Some(expression) if can_propagate_expression(expression) => {
+                            self.set_current_value(name, expression.clone())
                         }
+                        _ => self.block_current_name(name),
+                    };
 
-                        self.block_current_name(name)
+                    match result {
+                        Ok(()) => {}
+                        Err(e) => return Err(e),
                     }
-
-                    None => self.block_current_name(name),
-                }
-            }
-
-            FireDeclaration::As(declaration) => {
-                let name = declaration.value.name.value.clone();
-
-                if can_propagate_expression(&declaration.value.value) {
-                    return self.set_current_value(name, declaration.value.value.clone());
                 }
 
-                self.block_current_name(name)
+                Ok(())
             }
 
             FireDeclaration::Function(declaration) => {
@@ -152,11 +145,14 @@ impl FireConstantPropagationScope {
     ) -> Result<(), FireError> {
         match declaration {
             FireDeclaration::Var(declaration) => {
-                self.block_current_name(declaration.value.name.value.clone())
-            }
+                for name in &declaration.value.names {
+                    match self.block_current_name(name.name.value.clone()) {
+                        Ok(()) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
 
-            FireDeclaration::As(declaration) => {
-                self.block_current_name(declaration.value.name.value.clone())
+                Ok(())
             }
 
             FireDeclaration::Function(declaration) => {

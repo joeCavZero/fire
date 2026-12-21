@@ -58,6 +58,7 @@ pub fn parse_binded_declaration(
     }
 }
 
+/// `var a [: T] (, b [: T])* [= x (, y)*]`, without the terminating ';'.
 pub fn parse_variable_declaration_statement(
     ptokens: &mut FirePeekablePositionedToken,
 ) -> Result<FirePositionedStatement, FireError> {
@@ -80,85 +81,39 @@ pub fn parse_variable_declaration_statement(
         }
     }
 
-    let name = match ptokens.next() {
-        Some(t) => match &t.value {
-            FireToken::Identifier(name) => FirePositioned {
-                value: name.clone(),
-                position: t.position.clone(),
-            },
-            _ => {
-                return Err(FireError::new_positioned_message(
-                    "expected variable name".to_string(),
-                    t.position.clone(),
-                ));
-            }
-        },
-        None => {
-            return Err(FireError::new_positioned_message(
-                "expected variable name".to_string(),
-                var_token.position.clone(),
-            ));
+    let names = match parse_variable_names(ptokens, var_token.position.clone()) {
+        Ok(names) => names,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing parse_declaration_statement".to_string(),
+            )));
         }
     };
 
-    let mut type_hint = None;
+    let has_equals = matches!(ptokens.peek().map(|t| &t.value), Some(FireToken::Equals));
 
-    let has_colon = match ptokens.peek() {
-        Some(t) => match &t.value {
-            FireToken::Colon => true,
-            _ => false,
-        },
-        None => false,
-    };
-
-    if has_colon {
+    let values = if has_equals {
         ptokens.next();
 
-        match parse_type_expression(ptokens) {
-            Ok(t) => {
-                type_hint = Some(t);
-            }
+        match parse_expression_list(ptokens) {
+            Ok(values) => values,
             Err(e) => {
                 return Err(e.push(FireError::SyntaxError(
                     "failed while parsing parse_declaration_statement".to_string(),
                 )));
             }
         }
-    }
-
-    let mut value = None;
-
-    let has_equals = match ptokens.peek() {
-        Some(t) => match &t.value {
-            FireToken::Equals => true,
-            _ => false,
-        },
-        None => false,
+    } else {
+        Vec::new()
     };
 
-    if has_equals {
-        ptokens.next();
-
-        match parse_expression(ptokens) {
-            Ok(expr) => {
-                value = Some(expr);
-            }
-            Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_declaration_statement".to_string(),
-                )));
-            }
-        }
+    match check_value_count(names.len(), &values) {
+        Ok(()) => {}
+        Err(e) => return Err(e),
     }
-
-    let declaration = FireVariableDeclaration {
-        name,
-        type_hint,
-        value,
-    };
 
     let positioned_declaration = FirePositioned {
-        value: declaration,
+        value: FireVariablesDeclaration { names, values },
         position: var_token.position.clone(),
     };
 
@@ -170,6 +125,95 @@ pub fn parse_variable_declaration_statement(
         value: stmt,
         position: var_token.position.clone(),
     })
+}
+
+/// Parses `name [: T] (, name [: T])*`: the names of a variable list
+/// declaration, each with its own optional type hint.
+pub fn parse_variable_names(
+    ptokens: &mut FirePeekablePositionedToken,
+    fallback_position: FirePosition,
+) -> Result<Vec<FireVariableName>, FireError> {
+    let mut names: Vec<FireVariableName> = Vec::new();
+
+    loop {
+        let position = match names.last() {
+            Some(last) => last.name.position.clone(),
+            None => fallback_position.clone(),
+        };
+
+        let name = match expect_identifier(ptokens, "expected variable name".to_string(), position)
+        {
+            Ok(name) => name,
+            Err(e) => return Err(e),
+        };
+
+        let type_hint = if matches!(ptokens.peek().map(|t| &t.value), Some(FireToken::Colon)) {
+            ptokens.next();
+
+            match parse_type_expression(ptokens) {
+                Ok(type_hint) => Some(type_hint),
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing variable type hint".to_string(),
+                    )));
+                }
+            }
+        } else {
+            None
+        };
+
+        names.push(FireVariableName { name, type_hint });
+
+        if matches!(ptokens.peek().map(|t| &t.value), Some(FireToken::Comma)) {
+            ptokens.next();
+        } else {
+            break;
+        }
+    }
+
+    Ok(names)
+}
+
+/// Parses `expr (, expr)*`.
+pub fn parse_expression_list(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<Vec<FirePositionedExpression>, FireError> {
+    let mut values = Vec::new();
+
+    loop {
+        match parse_expression(ptokens) {
+            Ok(value) => values.push(value),
+            Err(e) => return Err(e),
+        }
+
+        if matches!(ptokens.peek().map(|t| &t.value), Some(FireToken::Comma)) {
+            ptokens.next();
+        } else {
+            break;
+        }
+    }
+
+    Ok(values)
+}
+
+/// Values beyond the number of names are an error: functions return a single
+/// value, so an extra value is never needed and is almost always a mistake.
+pub fn check_value_count(
+    name_count: usize,
+    values: &Vec<FirePositionedExpression>,
+) -> Result<(), FireError> {
+    match values.get(name_count) {
+        Some(extra) => Err(FireError::new_positioned_message(
+            format!(
+                "too many values: {} {} but {} values",
+                name_count,
+                if name_count == 1 { "name" } else { "names" },
+                values.len()
+            ),
+            extra.position.clone(),
+        )),
+        None => Ok(()),
+    }
 }
 
 pub fn parse_const_declaration(
@@ -234,67 +278,17 @@ pub fn parse_const_declaration(
     }
 }
 
+/// `const a [: T] (, b [: T])* = x (, y)*`: names without a value are nil constants.
 fn parse_const_variable_declaration(
     tokens: &mut FirePeekablePositionedToken,
-) -> Result<FirePositionedVariableDeclaration, FireError> {
-    let name_token = match tokens.next() {
-        Some(t) => t,
-        None => {
-            return Err(FireError::SyntaxError("expected const name".to_string()));
-        }
+) -> Result<FirePositionedVariablesDeclaration, FireError> {
+    let position = match tokens.peek() {
+        Some(token) => token.position.clone(),
+        None => return Err(FireError::SyntaxError("expected const name".to_string())),
     };
 
-    let name = match &name_token.value {
-        FireToken::Identifier(name) => FirePositioned {
-            value: name.clone(),
-            position: name_token.position.clone(),
-        },
-        _ => {
-            return Err(FireError::new_positioned_message(
-                "expected const name".to_string(),
-                name_token.position.clone(),
-            ));
-        }
-    };
-
-    let mut type_hint = None;
-
-    if matches!(tokens.peek().map(|t| &t.value), Some(FireToken::Colon)) {
-        tokens.next();
-        match parse_type_expression(tokens) {
-            Ok(v) => {
-                type_hint = Some(v);
-            }
-            Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_declaration_statement".to_string(),
-                )));
-            }
-        }
-    }
-
-    let equals_token = match tokens.next() {
-        Some(t) => t,
-        None => {
-            return Err(FireError::new_positioned_message(
-                "expected '='".to_string(),
-                name.position.clone(),
-            ));
-        }
-    };
-
-    match &equals_token.value {
-        FireToken::Equals => {}
-        _ => {
-            return Err(FireError::new_positioned_message(
-                "expected '='".to_string(),
-                equals_token.position.clone(),
-            ));
-        }
-    }
-
-    let value = match parse_expression(tokens) {
-        Ok(v) => v,
+    let names = match parse_variable_names(tokens, position.clone()) {
+        Ok(names) => names,
         Err(e) => {
             return Err(e.push(FireError::SyntaxError(
                 "failed while parsing parse_declaration_statement".to_string(),
@@ -302,13 +296,46 @@ fn parse_const_variable_declaration(
         }
     };
 
-    Ok(FirePositioned {
-        position: name.position.clone(),
-        value: FireVariableDeclaration {
-            name,
-            type_hint,
-            value: Some(value),
+    let last_position = match names.last() {
+        Some(last) => last.name.position.clone(),
+        None => position.clone(),
+    };
+
+    match tokens.next() {
+        Some(token) => match &token.value {
+            FireToken::Equals => {}
+            _ => {
+                return Err(FireError::new_positioned_message(
+                    "expected '=' in const declaration".to_string(),
+                    token.position.clone(),
+                ));
+            }
         },
+        None => {
+            return Err(FireError::new_positioned_message(
+                "expected '=' in const declaration".to_string(),
+                last_position,
+            ));
+        }
+    }
+
+    let values = match parse_expression_list(tokens) {
+        Ok(values) => values,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing parse_declaration_statement".to_string(),
+            )));
+        }
+    };
+
+    match check_value_count(names.len(), &values) {
+        Ok(()) => {}
+        Err(e) => return Err(e),
+    }
+
+    Ok(FirePositioned {
+        position,
+        value: FireVariablesDeclaration { names, values },
     })
 }
 

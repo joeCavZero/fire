@@ -1,224 +1,241 @@
 use crate::core::*;
 use crate::lexer::*;
+use crate::parser::parse_declaration_statement::*;
 use crate::parser::parse_expression::*;
-use crate::parser::parse_type_expression::*;
 use crate::parser::parser::*;
+use crate::parser::parser_utils::*;
 
-/// Parses an expression, assignment or `as` declaration statement, without its
-/// terminating `;` (see `parse_statement`).
+/// Parses, without the terminating `;` (see `parse_statement`):
+///
+/// - an expression statement: `f(x)`
+/// - an assignment: `a, p.x, v[i], m:n = x, y` and `a, b += x, y` (every compound operator)
+/// - an `as` declaration: `expr as [const] a [: T] (, b [: T])*`, which is sugar for
+///   `var a, b = expr` (or `const a, b = expr`): `a` receives the value, the other names nil.
 pub fn parse_expression_statement(
     ptokens: &mut FirePeekablePositionedToken,
 ) -> Result<FirePositionedStatement, FireError> {
-    let expression_start = ptokens.clone();
-    let declaration_value = match parse_expression_before_as(ptokens) {
+    let first = match parse_expression_before_as_declaration(ptokens) {
         Ok(expression) => expression,
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_expression_statement".to_string(),
-            )));
-        }
+        Err(e) => return Err(with_context(e)),
     };
 
-    let mut declaration_lookahead = ptokens.clone();
+    let position = first.position.clone();
 
-    let as_declaration = match declaration_lookahead.next() {
-        Some(as_token) => match &as_token.value {
-            FireToken::As => {
-                let has_const = match declaration_lookahead.peek() {
-                    Some(token) => matches!(&token.value, FireToken::Const),
-                    None => false,
-                };
-
-                if has_const {
-                    declaration_lookahead.next();
-                }
-
-                match declaration_lookahead.next() {
-                    Some(name_token) => match &name_token.value {
-                        FireToken::Identifier(_) => Some(as_token.clone()),
-                        _ => None,
-                    },
-                    None => None,
-                }
-            }
-            _ => None,
-        },
-        None => None,
-    };
-
-    match as_declaration {
-        Some(as_token) => {
-            match ptokens.next() {
-                Some(_) => {}
-                None => {
-                    return Err(FireError::new_positioned_message(
-                        "expected 'as' declaration".to_string(),
-                        as_token.position.clone(),
-                    ));
-                }
-            }
-
-            let is_const = match ptokens.peek() {
-                Some(token) => matches!(&token.value, FireToken::Const),
-                None => false,
-            };
-
-            if is_const {
-                ptokens.next();
-            }
-
-            let name = match crate::parser::parser_utils::expect_identifier(
-                ptokens,
-                "expected declaration name after 'as'".to_string(),
-                as_token.position.clone(),
-            ) {
-                Ok(name) => name,
-                Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_expression_statement".to_string(),
-                    )));
-                }
-            };
-
-            let type_hint = match ptokens.peek() {
-                Some(token) => match &token.value {
-                    FireToken::Colon => {
-                        ptokens.next();
-
-                        match parse_type_expression(ptokens) {
-                            Ok(type_expression) => Some(type_expression),
-                            Err(e) => {
-                                return Err(e.push(FireError::SyntaxError(
-                                    "failed while parsing parse_expression_statement".to_string(),
-                                )));
-                            }
-                        }
-                    }
-                    _ => None,
-                },
-                None => None,
-            };
-
-            let position = declaration_value.position.clone();
-
-            let declaration = FirePositioned {
-                value: FireAsDeclaration {
-                    name,
-                    type_hint,
-                    value: declaration_value,
-                },
-                position: as_token.position.clone(),
-            };
-
-            let binded_declaration = if is_const {
-                FireBinded::Immutable(FireDeclaration::As(declaration))
-            } else {
-                FireBinded::Mutable(FireDeclaration::As(declaration))
-            };
-
-            return Ok(FirePositioned {
-                value: FireStatement::Declaration(binded_declaration),
-                position,
-            });
-        }
-        None => {}
+    if is_next(ptokens, |token| matches!(token, FireToken::As)) {
+        return parse_as_declaration(ptokens, first);
     }
 
-    *ptokens = expression_start;
-    let expression = match parse_expression(ptokens) {
-        Ok(expression) => expression,
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_expression_statement".to_string(),
-            )));
+    let mut targets = vec![first];
+
+    while is_next(ptokens, |token| matches!(token, FireToken::Comma)) {
+        ptokens.next();
+
+        let target = match parse_expression_before_as_declaration(ptokens) {
+            Ok(expression) => expression,
+            Err(e) => return Err(with_context(e)),
+        };
+
+        if is_next(ptokens, |token| matches!(token, FireToken::As)) {
+            return Err(FireError::new_positioned_message(
+                "an 'as' declaration takes a single value: write 'value as a, b;'".to_string(),
+                target.position.clone(),
+            ));
         }
-    };
 
-    let position = expression.position.clone();
+        targets.push(target);
+    }
 
-    let assignment_token = match ptokens.peek() {
-        Some(token) => match &token.value {
-            FireToken::Equals
-            | FireToken::PlusEquals
-            | FireToken::MinusEquals
-            | FireToken::AsteriskEquals
-            | FireToken::SlashEquals
-            | FireToken::DoubleAsteriskEquals
-            | FireToken::PercentEquals => Some((*token).clone()),
-            _ => None,
+    let operator_token = match ptokens.peek() {
+        Some(token) => match assign_operator_from_token(&token.value) {
+            Some(operator) => Some((operator, (*token).clone())),
+            None => None,
         },
         None => None,
     };
 
-    let value = if assignment_token.is_some() {
-        ptokens.next();
-        Some(match parse_expression(ptokens) {
-            Ok(value) => value,
-            Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_expression_statement".to_string(),
-                )));
-            }
-        })
-    } else {
-        None
-    };
+    let (operator, operator_token) = match operator_token {
+        Some(operator) => operator,
+        None => {
+            if targets.len() > 1 {
+                let found = match ptokens.peek() {
+                    Some(token) => describe_token(&token.value),
+                    None => "end of input".to_string(),
+                };
 
-    let statement = match (assignment_token, value) {
-        (Some(token), Some(value)) => {
-            if !is_assignable(&expression.value) {
                 return Err(FireError::new_positioned_message(
-                    "invalid assignment target".to_string(),
-                    expression.position.clone(),
+                    format!(
+                        "expected '=' or a compound assignment after a list of targets, found {}",
+                        found
+                    ),
+                    position,
                 ));
             }
 
-            let assignment = match token.value {
-                FireToken::Equals => FireAssignStatement::Assign {
-                    target: expression,
-                    value,
-                },
-                FireToken::PlusEquals => FireAssignStatement::AddAssign {
-                    target: expression,
-                    value,
-                },
-                FireToken::MinusEquals => FireAssignStatement::SubtractAssign {
-                    target: expression,
-                    value,
-                },
-                FireToken::AsteriskEquals => FireAssignStatement::MultiplyAssign {
-                    target: expression,
-                    value,
-                },
-                FireToken::SlashEquals => FireAssignStatement::DivideAssign {
-                    target: expression,
-                    value,
-                },
-                FireToken::DoubleAsteriskEquals => FireAssignStatement::PowerAssign {
-                    target: expression,
-                    value,
-                },
-                FireToken::PercentEquals => FireAssignStatement::RemainderAssign {
-                    target: expression,
-                    value,
-                },
-                _ => {
+            let expression = match targets.pop() {
+                Some(expression) => expression,
+                None => {
                     return Err(FireError::new_positioned_message(
-                        "expected assignment operator".to_string(),
-                        token.position.clone(),
+                        "expected expression".to_string(),
+                        position,
                     ));
                 }
             };
 
-            FireStatement::Assign(assignment)
+            return Ok(FirePositioned {
+                value: FireStatement::Expression(expression),
+                position,
+            });
         }
-        _ => FireStatement::Expression(expression),
+    };
+
+    ptokens.next();
+
+    for target in &targets {
+        if !is_assignable(&target.value) {
+            return Err(FireError::new_positioned_message(
+                "invalid assignment target: expected a name, 'object.field', 'vector[index]' or 'module:member'"
+                    .to_string(),
+                target.position.clone(),
+            ));
+        }
+    }
+
+    let values = match parse_expression_list(ptokens) {
+        Ok(values) => values,
+        Err(e) => return Err(with_context(e)),
+    };
+
+    if operator == FireAssignOperator::Assign {
+        match check_value_count(targets.len(), &values) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+    } else if values.len() != targets.len() {
+        return Err(FireError::new_positioned_message(
+            format!(
+                "compound assignment needs one value per target: {} {} but {} {}",
+                targets.len(),
+                if targets.len() == 1 {
+                    "target"
+                } else {
+                    "targets"
+                },
+                values.len(),
+                if values.len() == 1 { "value" } else { "values" },
+            ),
+            operator_token.position.clone(),
+        ));
+    }
+
+    Ok(FirePositioned {
+        value: FireStatement::Assign(FireAssignStatement {
+            operator,
+            targets,
+            values,
+        }),
+        position,
+    })
+}
+
+fn parse_as_declaration(
+    ptokens: &mut FirePeekablePositionedToken,
+    value: FirePositionedExpression,
+) -> Result<FirePositionedStatement, FireError> {
+    let as_token = match ptokens.next() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::new_positioned_message(
+                "expected 'as'".to_string(),
+                value.position.clone(),
+            ));
+        }
+    };
+
+    let is_const = is_next(ptokens, |token| matches!(token, FireToken::Const));
+
+    if is_const {
+        ptokens.next();
+    }
+
+    let names = match parse_variable_names(ptokens, as_token.position.clone()) {
+        Ok(names) => names,
+        Err(e) => return Err(with_context(e)),
+    };
+
+    // The statement terminator is checked by `parse_statement`; checked here too
+    // so the message names the 'as' declaration.
+    let last_name_position = match names.last() {
+        Some(last) => last.name.position.clone(),
+        None => as_token.position.clone(),
+    };
+
+    match ptokens.peek() {
+        Some(token) => match &token.value {
+            FireToken::Semicolon => {}
+            other => {
+                return Err(FireError::new_positioned_message(
+                    format!(
+                        "missing ';' after 'as' declaration: expected ';', found {}",
+                        describe_token(other)
+                    ),
+                    last_name_position,
+                ));
+            }
+        },
+        None => {
+            return Err(FireError::new_positioned_message(
+                "missing ';' after 'as' declaration: expected ';', found end of input".to_string(),
+                last_name_position,
+            ));
+        }
+    }
+
+    let position = value.position.clone();
+
+    let declaration = FireDeclaration::Var(FirePositioned {
+        value: FireVariablesDeclaration {
+            names,
+            values: vec![value],
+        },
+        position: as_token.position.clone(),
+    });
+
+    let binded = if is_const {
+        FireBinded::Immutable(declaration)
+    } else {
+        FireBinded::Mutable(declaration)
     };
 
     Ok(FirePositioned {
-        value: statement,
+        value: FireStatement::Declaration(binded),
         position,
     })
+}
+
+fn assign_operator_from_token(token: &FireToken) -> Option<FireAssignOperator> {
+    match token {
+        FireToken::Equals => Some(FireAssignOperator::Assign),
+        FireToken::PlusEquals => Some(FireAssignOperator::Add),
+        FireToken::MinusEquals => Some(FireAssignOperator::Subtract),
+        FireToken::AsteriskEquals => Some(FireAssignOperator::Multiply),
+        FireToken::SlashEquals => Some(FireAssignOperator::Divide),
+        FireToken::DoubleAsteriskEquals => Some(FireAssignOperator::Power),
+        FireToken::PercentEquals => Some(FireAssignOperator::Remainder),
+        _ => None,
+    }
+}
+
+fn is_next(ptokens: &mut FirePeekablePositionedToken, test: fn(&FireToken) -> bool) -> bool {
+    match ptokens.peek() {
+        Some(token) => test(&token.value),
+        None => false,
+    }
+}
+
+fn with_context(e: FireError) -> FireError {
+    e.push(FireError::SyntaxError(
+        "failed while parsing parse_expression_statement".to_string(),
+    ))
 }
 
 fn is_assignable(expression: &FireExpression) -> bool {

@@ -307,10 +307,6 @@ pub fn generate_binded_local_declaration(
             generate_local_variable(env, context, variable, immutable)
         }
 
-        FireDeclaration::As(declaration) => {
-            generate_local_as_declaration(env, context, declaration, immutable)
-        }
-
         FireDeclaration::Function(declaration) => {
             generate_local_function_declaration(env, context, declaration, immutable)
         }

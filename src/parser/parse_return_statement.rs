@@ -46,6 +46,17 @@ pub fn parse_return_statement(
         None
     };
 
+    // Functions return a single value: `return a, b;` is not a tuple.
+    if let Some(comma) = ptokens.peek() {
+        if let FireToken::Comma = &comma.value {
+            return Err(FireError::new_positioned_message(
+                "a function returns a single value: 'return a, b;' is not allowed (return a vector or an object instead)"
+                    .to_string(),
+                comma.position.clone(),
+            ));
+        }
+    }
+
     Ok(FirePositioned {
         value: FireStatement::Return(value),
         position: return_token.position.clone(),

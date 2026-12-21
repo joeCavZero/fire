@@ -99,7 +99,6 @@ pub fn statement_terminator_description(statement: &FireStatement) -> Option<&'s
 pub fn declaration_terminator_description(declaration: &FireDeclaration) -> Option<&'static str> {
     match declaration {
         FireDeclaration::Var(_) => Some("variable declaration"),
-        FireDeclaration::As(_) => Some("'as' declaration"),
         FireDeclaration::Function(_)
         | FireDeclaration::Type(_)
         | FireDeclaration::Module(_)

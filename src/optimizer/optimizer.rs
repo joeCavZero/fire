@@ -101,41 +101,20 @@ fn optimize_declaration(
 ) -> Result<FireDeclaration, FireError> {
     match declaration {
         FireDeclaration::Var(declaration) => {
-            let value = match declaration.value.value {
-                Some(expression) => {
-                    let expression = match optimize_expression(expression, config, constants) {
-                        Ok(v) => v,
-                        Err(e) => return Err(e),
-                    };
+            let mut values = Vec::new();
 
-                    Some(expression)
+            for value in declaration.value.values {
+                match optimize_expression(value, config, constants) {
+                    Ok(v) => values.push(v),
+                    Err(e) => return Err(e),
                 }
-
-                None => None,
-            };
+            }
 
             Ok(FireDeclaration::Var(FirePositioned {
                 position: declaration.position,
-                value: FireVariableDeclaration {
-                    name: declaration.value.name,
-                    type_hint: declaration.value.type_hint,
-                    value,
-                },
-            }))
-        }
-
-        FireDeclaration::As(declaration) => {
-            let value = match optimize_expression(declaration.value.value, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            Ok(FireDeclaration::As(FirePositioned {
-                position: declaration.position,
-                value: FireAsDeclaration {
-                    name: declaration.value.name,
-                    type_hint: declaration.value.type_hint,
-                    value,
+                value: FireVariablesDeclaration {
+                    names: declaration.value.names,
+                    values,
                 },
             }))
         }
@@ -640,105 +619,29 @@ fn optimize_assignment(
     config: &FireOptimizerConfig,
     constants: &mut constant_propagation::FireConstantPropagationScope,
 ) -> Result<FireAssignStatement, FireError> {
-    match assignment {
-        FireAssignStatement::Assign { target, value } => {
-            let target = match optimize_assignment_target(target, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
+    let mut targets = Vec::new();
 
-            let value = match optimize_expression(value, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            Ok(FireAssignStatement::Assign { target, value })
-        }
-
-        FireAssignStatement::AddAssign { target, value } => {
-            let target = match optimize_assignment_target(target, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            let value = match optimize_expression(value, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            Ok(FireAssignStatement::AddAssign { target, value })
-        }
-
-        FireAssignStatement::SubtractAssign { target, value } => {
-            let target = match optimize_assignment_target(target, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            let value = match optimize_expression(value, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            Ok(FireAssignStatement::SubtractAssign { target, value })
-        }
-
-        FireAssignStatement::MultiplyAssign { target, value } => {
-            let target = match optimize_assignment_target(target, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            let value = match optimize_expression(value, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            Ok(FireAssignStatement::MultiplyAssign { target, value })
-        }
-
-        FireAssignStatement::DivideAssign { target, value } => {
-            let target = match optimize_assignment_target(target, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            let value = match optimize_expression(value, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            Ok(FireAssignStatement::DivideAssign { target, value })
-        }
-
-        FireAssignStatement::PowerAssign { target, value } => {
-            let target = match optimize_assignment_target(target, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            let value = match optimize_expression(value, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            Ok(FireAssignStatement::PowerAssign { target, value })
-        }
-
-        FireAssignStatement::RemainderAssign { target, value } => {
-            let target = match optimize_assignment_target(target, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            let value = match optimize_expression(value, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-
-            Ok(FireAssignStatement::RemainderAssign { target, value })
+    for target in assignment.targets {
+        match optimize_assignment_target(target, config, constants) {
+            Ok(v) => targets.push(v),
+            Err(e) => return Err(e),
         }
     }
+
+    let mut values = Vec::new();
+
+    for value in assignment.values {
+        match optimize_expression(value, config, constants) {
+            Ok(v) => values.push(v),
+            Err(e) => return Err(e),
+        }
+    }
+
+    Ok(FireAssignStatement {
+        operator: assignment.operator,
+        targets,
+        values,
+    })
 }
 
 fn optimize_assignment_target(

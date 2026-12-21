@@ -438,7 +438,6 @@ pub fn generate_identifier(
 pub fn declaration_position(declaration: &FireDeclaration) -> FirePosition {
     match declaration {
         FireDeclaration::Var(declaration) => declaration.position.clone(),
-        FireDeclaration::As(declaration) => declaration.position.clone(),
         FireDeclaration::Function(declaration) => declaration.position.clone(),
         FireDeclaration::Type(declaration) => declaration.position.clone(),
         FireDeclaration::Module(declaration) => declaration.position.clone(),
@@ -446,72 +445,158 @@ pub fn declaration_position(declaration: &FireDeclaration) -> FirePosition {
     }
 }
 
+/// `var a, b = x, y;` / `const a, b = x;` as locals. Every value is pushed,
+/// left to right, before any name is bound, so the values see the bindings in
+/// place before the declaration (`var a, b = b, a;` swaps outer names into new
+/// ones). Names without a value are bound to nil.
 pub fn generate_local_variable(
     env: &mut FireEnv,
 
     context: &mut FireGeneratorContext,
-    variable: &FirePositionedVariableDeclaration,
+    variables: &FirePositionedVariablesDeclaration,
     immutable: bool,
 ) -> Result<(), FireError> {
-    match &variable.value.value {
-        Some(value) => match generate_expression(env, context, value) {
+    for index in 0..variables.value.names.len() {
+        let source = match variables.value.value_at(index) {
+            Some(value) => FireValueSource::Expression(value),
+            None => FireValueSource::Nil,
+        };
+
+        match generate_value_source(env, context, source, variables.position.clone()) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+
+        generate_make_immutable_if_needed(context, immutable, variables.position.clone());
+    }
+
+    let mut locals = Vec::new();
+
+    for name in &variables.value.names {
+        locals.push(context.create_local(name.name.value.clone()));
+    }
+
+    for local in locals.into_iter().rev() {
+        context.push_positioned_instruction(
+            FireInstruction::StoreLocal(local),
+            variables.position.clone(),
+        );
+    }
+
+    Ok(())
+}
+
+/// Where a declared or assigned value comes from.
+#[derive(Debug, Clone, Copy)]
+pub enum FireValueSource<'a> {
+    Expression(&'a FirePositionedExpression),
+    /// A temporary local that already holds the evaluated value.
+    Local(usize),
+    Nil,
+}
+
+pub fn generate_value_source(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    source: FireValueSource,
+    pos: FirePosition,
+) -> Result<(), FireError> {
+    match source {
+        FireValueSource::Expression(value) => match generate_expression(env, context, value) {
+            Ok(()) => Ok(()),
+            Err(e) => Err(e.push(FireError::InvalidState(
+                "failed while generating generator_utils".to_string(),
+            ))),
+        },
+        FireValueSource::Local(local) => {
+            context.push_positioned_instruction(FireInstruction::PushLocal(local), pos);
+            Ok(())
+        }
+        FireValueSource::Nil => {
+            context.push_const_and_const_instruction(env, FireValue::Cell(FireCell::Nil), pos);
+            Ok(())
+        }
+    }
+}
+
+/// Returns one source per name/target (`count`). With a single name and at
+/// most one value the value is generated in place, as before lists existed.
+/// Otherwise every value is evaluated, left to right, into a temporary first,
+/// so nothing is bound or assigned until all values are known; missing values
+/// are nil.
+pub fn generate_value_sources<'a>(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    values: &'a Vec<FirePositionedExpression>,
+    count: usize,
+) -> Result<Vec<FireValueSource<'a>>, FireError> {
+    if count == 1 && values.len() <= 1 {
+        return Ok(vec![match values.first() {
+            Some(value) => FireValueSource::Expression(value),
+            None => FireValueSource::Nil,
+        }]);
+    }
+
+    let mut sources = Vec::new();
+
+    for value in values {
+        let local = generate_reserved_temporary_local(env, context, value.position.clone());
+
+        match generate_expression(env, context, value) {
             Ok(()) => {}
             Err(e) => {
                 return Err(e.push(FireError::InvalidState(
                     "failed while generating generator_utils".to_string(),
                 )));
             }
-        },
-
-        None => {
-            if immutable {
-                return Err(FireError::new_positioned_message(
-                    "const declaration must have an initializer".to_string(),
-                    variable.position.clone(),
-                ));
-            }
-
-            context.push_const_and_const_instruction(
-                env,
-                FireValue::Cell(FireCell::Nil),
-                variable.position.clone(),
-            );
         }
+
+        context.push_positioned_instruction(
+            FireInstruction::StoreLocal(local),
+            value.position.clone(),
+        );
+        sources.push(FireValueSource::Local(local));
     }
 
-    generate_make_immutable_if_needed(context, immutable, variable.position.clone());
+    while sources.len() < count {
+        sources.push(FireValueSource::Nil);
+    }
 
-    let local = context.create_local(variable.value.name.value.clone());
-    context.push_positioned_instruction(
-        FireInstruction::StoreLocal(local),
-        variable.position.clone(),
-    );
-
-    Ok(())
+    Ok(sources)
 }
 
-pub fn generate_local_as_declaration(
+/// `var a, b = x, y;` inside a module body. Expects the module on top of the
+/// stack and leaves it there; sets one member per name.
+pub fn generate_module_member_variables(
     env: &mut FireEnv,
-
     context: &mut FireGeneratorContext,
-    declaration: &FirePositionedAsDeclaration,
-    immutable: bool,
+    variables: &FirePositionedVariablesDeclaration,
 ) -> Result<(), FireError> {
-    match generate_expression(env, context, &declaration.value.value) {
-        Ok(()) => {}
-        Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generator_utils".to_string(),
-            )));
-        }
-    }
-    generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
+    let pos = variables.position.clone();
 
-    let local = context.create_local(declaration.value.name.value.clone());
-    context.push_positioned_instruction(
-        FireInstruction::StoreLocal(local),
-        declaration.position.clone(),
-    );
+    let sources = match generate_value_sources(
+        env,
+        context,
+        &variables.value.values,
+        variables.value.names.len(),
+    ) {
+        Ok(sources) => sources,
+        Err(e) => return Err(e),
+    };
+
+    for (name, source) in variables.value.names.iter().zip(sources) {
+        let name_ptr = env.ensure_pooled_name_ptr(name.name.value.clone());
+
+        context.push_positioned_instruction(FireInstruction::Duplicate, pos.clone());
+
+        match generate_value_source(env, context, source, pos.clone()) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+
+        context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), pos.clone());
+    }
+
     Ok(())
 }
 
@@ -687,39 +772,39 @@ pub fn generate_structured_global_type(
     Ok(())
 }
 
+/// `a, b op= x, y;`: with more than one target, every value is evaluated into
+/// a temporary before the first target is assigned; targets are then assigned
+/// left to right (each target's object/index is evaluated at its turn).
 pub fn generate_assignment(
     env: &mut FireEnv,
 
     context: &mut FireGeneratorContext,
     assignment: &FireAssignStatement,
 ) -> Result<(), FireError> {
-    match assignment {
-        FireAssignStatement::Assign { target, value } => {
-            generate_assignment_value(env, context, target, value, None)
+    let operation = match assignment.operator {
+        FireAssignOperator::Assign => None,
+        FireAssignOperator::Add => Some(FireInstruction::Add),
+        FireAssignOperator::Subtract => Some(FireInstruction::Subtract),
+        FireAssignOperator::Multiply => Some(FireInstruction::Multiply),
+        FireAssignOperator::Divide => Some(FireInstruction::Divide),
+        FireAssignOperator::Power => Some(FireInstruction::Power),
+        FireAssignOperator::Remainder => Some(FireInstruction::Remainder),
+    };
+
+    let sources =
+        match generate_value_sources(env, context, &assignment.values, assignment.targets.len()) {
+            Ok(sources) => sources,
+            Err(e) => return Err(e),
+        };
+
+    for (target, source) in assignment.targets.iter().zip(sources) {
+        match generate_assignment_value(env, context, target, source, operation.clone()) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
         }
-        FireAssignStatement::AddAssign { target, value } => {
-            generate_assignment_value(env, context, target, value, Some(FireInstruction::Add))
-        }
-        FireAssignStatement::SubtractAssign { target, value } => {
-            generate_assignment_value(env, context, target, value, Some(FireInstruction::Subtract))
-        }
-        FireAssignStatement::MultiplyAssign { target, value } => {
-            generate_assignment_value(env, context, target, value, Some(FireInstruction::Multiply))
-        }
-        FireAssignStatement::DivideAssign { target, value } => {
-            generate_assignment_value(env, context, target, value, Some(FireInstruction::Divide))
-        }
-        FireAssignStatement::PowerAssign { target, value } => {
-            generate_assignment_value(env, context, target, value, Some(FireInstruction::Power))
-        }
-        FireAssignStatement::RemainderAssign { target, value } => generate_assignment_value(
-            env,
-            context,
-            target,
-            value,
-            Some(FireInstruction::Remainder),
-        ),
     }
+
+    Ok(())
 }
 
 pub fn generate_assignment_value(
@@ -727,7 +812,7 @@ pub fn generate_assignment_value(
 
     context: &mut FireGeneratorContext,
     target: &FirePositionedExpression,
-    value: &FirePositionedExpression,
+    value: FireValueSource,
     operation: Option<FireInstruction>,
 ) -> Result<(), FireError> {
     let identifier = match &target.value {
@@ -818,7 +903,7 @@ pub fn generate_assignment_value(
                 },
             }
 
-            match generate_expression(env, context, value) {
+            match generate_value_source(env, context, value, target.position.clone()) {
                 Ok(()) => {}
                 Err(e) => {
                     return Err(e.push(FireError::InvalidState(
@@ -829,7 +914,7 @@ pub fn generate_assignment_value(
 
             context.push_positioned_instruction(operation, target.position.clone());
         }
-        None => match generate_expression(env, context, value) {
+        None => match generate_value_source(env, context, value, target.position.clone()) {
             Ok(()) => {}
             Err(e) => {
                 return Err(e.push(FireError::InvalidState(
@@ -868,7 +953,7 @@ pub fn generate_index_assignment(
 
     context: &mut FireGeneratorContext,
     index: &FireIndexExpression,
-    value: &FirePositionedExpression,
+    value: FireValueSource,
     operation: Option<FireInstruction>,
     pos: FirePosition,
 ) -> Result<(), FireError> {
@@ -891,7 +976,7 @@ pub fn generate_index_assignment(
             }
         }
 
-        match generate_expression(env, context, value) {
+        match generate_value_source(env, context, value, pos.clone()) {
             Ok(()) => {}
             Err(e) => {
                 return Err(e.push(FireError::InvalidState(
@@ -940,7 +1025,7 @@ pub fn generate_index_assignment(
                 .push_positioned_instruction(FireInstruction::PushLocal(index_local), pos.clone());
             context.push_positioned_instruction(FireInstruction::GetIndex, pos.clone());
 
-            match generate_expression(env, context, value) {
+            match generate_value_source(env, context, value, pos.clone()) {
                 Ok(()) => {}
                 Err(e) => {
                     return Err(e.push(FireError::InvalidState(
@@ -962,7 +1047,7 @@ pub fn generate_attribute_assignment(
     env: &mut FireEnv,
     context: &mut FireGeneratorContext,
     attribute: &FireAttributeAccessExpression,
-    value: &FirePositionedExpression,
+    value: FireValueSource,
     operation: Option<FireInstruction>,
     pos: FirePosition,
 ) -> Result<(), FireError> {
@@ -978,7 +1063,7 @@ pub fn generate_attribute_assignment(
             }
         }
 
-        match generate_expression(env, context, value) {
+        match generate_value_source(env, context, value, pos.clone()) {
             Ok(()) => {}
             Err(e) => {
                 return Err(e.push(FireError::InvalidState(
@@ -1011,7 +1096,7 @@ pub fn generate_attribute_assignment(
                 .push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
             context.push_positioned_instruction(FireInstruction::GetAttribute(name), pos.clone());
 
-            match generate_expression(env, context, value) {
+            match generate_value_source(env, context, value, pos.clone()) {
                 Ok(()) => {}
                 Err(e) => {
                     return Err(e.push(FireError::InvalidState(
@@ -1064,7 +1149,7 @@ pub fn generate_member_assignment(
 
     context: &mut FireGeneratorContext,
     member: &FireMemberAccessExpression,
-    value: &FirePositionedExpression,
+    value: FireValueSource,
     operation: Option<FireInstruction>,
     pos: FirePosition,
 ) -> Result<(), FireError> {
@@ -1080,7 +1165,7 @@ pub fn generate_member_assignment(
             }
         }
 
-        match generate_expression(env, context, value) {
+        match generate_value_source(env, context, value, pos.clone()) {
             Ok(()) => {}
             Err(e) => {
                 return Err(e.push(FireError::InvalidState(
@@ -1113,7 +1198,7 @@ pub fn generate_member_assignment(
                 .push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
             context.push_positioned_instruction(FireInstruction::GetMember(name), pos.clone());
 
-            match generate_expression(env, context, value) {
+            match generate_value_source(env, context, value, pos.clone()) {
                 Ok(()) => {}
                 Err(e) => {
                     return Err(e.push(FireError::InvalidState(
@@ -1148,9 +1233,17 @@ pub fn generate_local_module_declaration(
             FireBinded::Mutable(declaration) | FireBinded::Immutable(declaration) => declaration,
         };
 
+        if let FireDeclaration::Var(variables) = declaration_value {
+            match generate_module_member_variables(env, context, variables) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
+            }
+
+            continue;
+        }
+
         let name = match declaration_value {
-            FireDeclaration::Var(declaration) => declaration.value.name.value.clone(),
-            FireDeclaration::As(declaration) => declaration.value.name.value.clone(),
+            FireDeclaration::Var(_) => unreachable!("module variables are generated above"),
             FireDeclaration::Function(declaration) => declaration.value.name.value.clone(),
             FireDeclaration::Type(declaration) => declaration.value.name.value.clone(),
             FireDeclaration::Module(declaration) => declaration.value.name.value.clone(),
@@ -1163,36 +1256,7 @@ pub fn generate_local_module_declaration(
         context.push_positioned_instruction(FireInstruction::Duplicate, member_pos.clone());
 
         match declaration_value {
-            FireDeclaration::Var(declaration) => match &declaration.value.value {
-                Some(value) => {
-                    match generate_expression(env, context, value) {
-                        Ok(()) => {}
-                        Err(e) => {
-                            return Err(e.push(FireError::InvalidState(
-                                "failed while generating generator_utils".to_string(),
-                            )));
-                        }
-                    };
-                }
-                None => {
-                    context.push_const_and_const_instruction(
-                        env,
-                        FireValue::Cell(FireCell::Nil),
-                        member_pos.clone(),
-                    );
-                }
-            },
-
-            FireDeclaration::As(declaration) => {
-                match generate_expression(env, context, &declaration.value.value) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
-                    }
-                };
-            }
+            FireDeclaration::Var(_) => unreachable!("module variables are generated above"),
 
             FireDeclaration::Function(declaration) => {
                 let value = match generate_function_declaration_value(env, context, declaration) {
@@ -1295,9 +1359,17 @@ pub fn generate_module_declaration_value(
             FireBinded::Mutable(declaration) | FireBinded::Immutable(declaration) => declaration,
         };
 
+        if let FireDeclaration::Var(variables) = declaration_value {
+            match generate_module_member_variables(env, context, variables) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
+            }
+
+            continue;
+        }
+
         let name = match declaration_value {
-            FireDeclaration::Var(declaration) => declaration.value.name.value.clone(),
-            FireDeclaration::As(declaration) => declaration.value.name.value.clone(),
+            FireDeclaration::Var(_) => unreachable!("module variables are generated above"),
             FireDeclaration::Function(declaration) => declaration.value.name.value.clone(),
             FireDeclaration::Type(declaration) => declaration.value.name.value.clone(),
             FireDeclaration::Module(declaration) => declaration.value.name.value.clone(),
@@ -1310,32 +1382,7 @@ pub fn generate_module_declaration_value(
         context.push_positioned_instruction(FireInstruction::Duplicate, member_pos.clone());
 
         match declaration_value {
-            FireDeclaration::Var(declaration) => match &declaration.value.value {
-                Some(value) => match generate_expression(env, context, value) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
-                    }
-                },
-                None => context.push_const_and_const_instruction(
-                    env,
-                    FireValue::Cell(FireCell::Nil),
-                    member_pos.clone(),
-                ),
-            },
-
-            FireDeclaration::As(declaration) => {
-                match generate_expression(env, context, &declaration.value.value) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
-                    }
-                };
-            }
+            FireDeclaration::Var(_) => unreachable!("module variables are generated above"),
 
             FireDeclaration::Function(declaration) => {
                 let value = match generate_function_declaration_value(env, context, declaration) {

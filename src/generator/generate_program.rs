@@ -83,18 +83,19 @@ fn allocate_program_globals(
     context: &mut FireGeneratorContext,
 ) -> Result<(), FireError> {
     for declaration in declarations {
-        let name = declaration_name(declaration);
-        let name_ptr = env.ensure_pooled_name_ptr(name);
+        for name in declaration_names(declaration) {
+            let name_ptr = env.ensure_pooled_name_ptr(name);
 
-        let heap_ptr = env.create_heap_value(FireValue::Cell(FireCell::Nil));
+            let heap_ptr = env.create_heap_value(FireValue::Cell(FireCell::Nil));
 
-        let value = match declaration {
-            FireBinded::Mutable(_) => FireBinded::Mutable(heap_ptr),
+            let value = match declaration {
+                FireBinded::Mutable(_) => FireBinded::Mutable(heap_ptr),
 
-            FireBinded::Immutable(_) => FireBinded::Immutable(heap_ptr),
-        };
+                FireBinded::Immutable(_) => FireBinded::Immutable(heap_ptr),
+            };
 
-        context.insert_global(name_ptr, value);
+            context.insert_global(name_ptr, value);
+        }
     }
 
     Ok(())
@@ -113,19 +114,23 @@ pub fn get_allocated_global(
     }
 }
 
-fn declaration_name(declaration: &FireBindedDeclaration) -> String {
+fn declaration_names(declaration: &FireBindedDeclaration) -> Vec<String> {
     let declaration = match declaration {
         FireBinded::Mutable(declaration) => declaration,
         FireBinded::Immutable(declaration) => declaration,
     };
 
     match declaration {
-        FireDeclaration::Var(declaration) => declaration.value.name.value.clone(),
-        FireDeclaration::As(declaration) => declaration.value.name.value.clone(),
-        FireDeclaration::Function(declaration) => declaration.value.name.value.clone(),
-        FireDeclaration::Type(declaration) => declaration.value.name.value.clone(),
-        FireDeclaration::Module(declaration) => declaration.value.name.value.clone(),
-        FireDeclaration::Operation(declaration) => declaration.value.name.value.clone(),
+        FireDeclaration::Var(declaration) => declaration
+            .value
+            .names
+            .iter()
+            .map(|name| name.name.value.clone())
+            .collect(),
+        FireDeclaration::Function(declaration) => vec![declaration.value.name.value.clone()],
+        FireDeclaration::Type(declaration) => vec![declaration.value.name.value.clone()],
+        FireDeclaration::Module(declaration) => vec![declaration.value.name.value.clone()],
+        FireDeclaration::Operation(declaration) => vec![declaration.value.name.value.clone()],
     }
 }
 
@@ -191,58 +196,53 @@ fn generate_program_initialization(
                     )));
                 }
             },
-            FireDeclaration::As(declaration) => {
-                match generate_global_as(env, context, declaration) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating global as".to_string(),
-                        )));
-                    }
-                }
-            }
         }
     }
 
     Ok(())
 }
 
+/// Program-mode `var a, b = x, y;`: every value is evaluated before the first
+/// global is stored.
 fn generate_global_variable(
     env: &mut FireEnv,
     context: &mut FireGeneratorContext,
-    declaration: &FirePositionedVariableDeclaration,
+    declaration: &FirePositionedVariablesDeclaration,
 ) -> Result<(), FireError> {
-    let value_ptr = match get_allocated_global(env, context, &declaration.value.name.value) {
-        Some(value) => *value.value(),
-        None => {
-            return Err(FireError::new_positioned_message(
-                "global variable was not allocated".to_string(),
-                declaration.value.name.position.clone(),
-            ));
-        }
+    let sources = match generate_value_sources(
+        env,
+        context,
+        &declaration.value.values,
+        declaration.value.names.len(),
+    ) {
+        Ok(sources) => sources,
+        Err(e) => return Err(e),
     };
 
-    context.push_positioned_instruction(
-        FireInstruction::PushHeapRef(value_ptr),
-        declaration.position.clone(),
-    );
+    for (name, source) in declaration.value.names.iter().zip(sources) {
+        let value_ptr = match get_allocated_global(env, context, &name.name.value) {
+            Some(value) => *value.value(),
+            None => {
+                return Err(FireError::new_positioned_message(
+                    "global variable was not allocated".to_string(),
+                    name.name.position.clone(),
+                ));
+            }
+        };
 
-    match &declaration.value.value {
-        Some(value) => match generate_expression(env, context, value) {
+        context.push_positioned_instruction(
+            FireInstruction::PushHeapRef(value_ptr),
+            declaration.position.clone(),
+        );
+
+        match generate_value_source(env, context, source, declaration.position.clone()) {
             Ok(()) => {}
             Err(e) => return Err(e),
-        },
-
-        None => {
-            context.push_const_and_const_instruction(
-                env,
-                FireValue::Cell(FireCell::Nil),
-                declaration.position.clone(),
-            );
         }
-    }
 
-    context.push_positioned_instruction(FireInstruction::StoreHeap, declaration.position.clone());
+        context
+            .push_positioned_instruction(FireInstruction::StoreHeap, declaration.position.clone());
+    }
 
     Ok(())
 }
@@ -397,34 +397,33 @@ fn generate_module_members_into_existing_module_scope(
             FireBinded::Immutable(declaration) => (declaration, true),
         };
         let pos = declaration_position(declaration);
+
+        if let FireDeclaration::Var(variables) = declaration {
+            match generate_module_scope_variables(env, context, module_ptr, variables, immutable) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
+            }
+
+            continue;
+        }
+
         let local = generate_reserved_temporary_local(env, context, pos.clone());
 
-        let name = declaration_name(binded_declaration);
+        let name = match declaration_names(binded_declaration).pop() {
+            Some(name) => name,
+            None => {
+                return Err(FireError::new_positioned_message(
+                    "declaration without a name".to_string(),
+                    pos,
+                ));
+            }
+        };
         let name_ptr = env.ensure_pooled_name_ptr(name.clone());
 
         context.push_positioned_instruction(FireInstruction::PushHeapRef(module_ptr), pos.clone());
 
         match declaration {
-            FireDeclaration::Var(declaration) => match &declaration.value.value {
-                Some(value) => match generate_expression(env, context, value) {
-                    Ok(()) => {}
-                    Err(e) => return Err(e),
-                },
-                None => {
-                    context.push_const_and_const_instruction(
-                        env,
-                        FireValue::Cell(FireCell::Nil),
-                        pos.clone(),
-                    );
-                }
-            },
-
-            FireDeclaration::As(declaration) => {
-                match generate_expression(env, context, &declaration.value.value) {
-                    Ok(()) => {}
-                    Err(e) => return Err(e),
-                }
-            }
+            FireDeclaration::Var(_) => unreachable!("module variables are generated above"),
 
             FireDeclaration::Function(declaration) => {
                 let value = match generate_function_declaration_value(env, context, declaration) {
@@ -481,6 +480,55 @@ fn generate_module_members_into_existing_module_scope(
     Ok(())
 }
 
+/// `var a, b = x, y;` in a program-mode module body: values first, then one
+/// member (and one local, for the following members) per name.
+fn generate_module_scope_variables(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    module_ptr: FireHeapPtr,
+    variables: &FirePositionedVariablesDeclaration,
+    immutable: bool,
+) -> Result<(), FireError> {
+    let pos = variables.position.clone();
+
+    let sources = match generate_value_sources(
+        env,
+        context,
+        &variables.value.values,
+        variables.value.names.len(),
+    ) {
+        Ok(sources) => sources,
+        Err(e) => return Err(e),
+    };
+
+    let mut bindings = Vec::new();
+
+    for (name, source) in variables.value.names.iter().zip(sources) {
+        let local = generate_reserved_temporary_local(env, context, pos.clone());
+        let name_ptr = env.ensure_pooled_name_ptr(name.name.value.clone());
+
+        context.push_positioned_instruction(FireInstruction::PushHeapRef(module_ptr), pos.clone());
+
+        match generate_value_source(env, context, source, pos.clone()) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+
+        generate_make_immutable_if_needed(context, immutable, pos.clone());
+        context.push_positioned_instruction(FireInstruction::Duplicate, pos.clone());
+        context.push_positioned_instruction(FireInstruction::StoreLocal(local), pos.clone());
+        context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), pos.clone());
+
+        bindings.push((name.name.value.clone(), local));
+    }
+
+    for (name, local) in bindings {
+        context.insert_local(name, local);
+    }
+
+    Ok(())
+}
+
 fn generate_global_type(
     env: &mut FireEnv,
     context: &mut FireGeneratorContext,
@@ -527,40 +575,6 @@ fn generate_global_type(
             }
         },
     }
-
-    Ok(())
-}
-
-fn generate_global_as(
-    env: &mut FireEnv,
-    context: &mut FireGeneratorContext,
-    declaration: &FirePositionedAsDeclaration,
-) -> Result<(), FireError> {
-    let value_ptr = match get_allocated_global(env, context, &declaration.value.name.value) {
-        Some(value) => *value.value(),
-        None => {
-            return Err(FireError::new_positioned_message(
-                "global as was not allocated".to_string(),
-                declaration.value.name.position.clone(),
-            ));
-        }
-    };
-
-    context.push_positioned_instruction(
-        FireInstruction::PushHeapRef(value_ptr),
-        declaration.position.clone(),
-    );
-
-    match generate_expression(env, context, &declaration.value.value) {
-        Ok(()) => {}
-        Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating global as".to_string(),
-            )));
-        }
-    }
-
-    context.push_positioned_instruction(FireInstruction::StoreHeap, declaration.position.clone());
 
     Ok(())
 }
