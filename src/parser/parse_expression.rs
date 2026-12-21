@@ -171,6 +171,20 @@ fn parse_expression_bp(
 
         let pos = left.position.clone();
 
+        if is_comparison_operator(&op) && is_next_comparison(ptokens) {
+            left = match parse_comparison_chain(ptokens, left, op, right, right_bp, statement_level)
+            {
+                Ok(chain) => chain,
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing parse_expression".to_string(),
+                    )));
+                }
+            };
+
+            continue;
+        }
+
         left = FirePositioned {
             value: FireExpression::Binary {
                 left: Box::new(left),
@@ -644,6 +658,69 @@ fn binary_operator_from_token(token: &FireToken) -> Option<FireBinaryOperator> {
 
         _ => None,
     }
+}
+
+fn is_comparison_operator(operator: &FireBinaryOperator) -> bool {
+    matches!(
+        operator,
+        FireBinaryOperator::Equals
+            | FireBinaryOperator::NotEquals
+            | FireBinaryOperator::GreaterThan
+            | FireBinaryOperator::GreaterEqualsThan
+            | FireBinaryOperator::LessThan
+            | FireBinaryOperator::LessEqualsThan
+    )
+}
+
+fn is_next_comparison(ptokens: &mut FirePeekablePositionedToken) -> bool {
+    match ptokens.peek() {
+        Some(token) => match binary_operator_from_token(&token.value) {
+            Some(operator) => is_comparison_operator(&operator),
+            None => false,
+        },
+        None => false,
+    }
+}
+
+/// Continues `first operator second` with every following comparison:
+/// `a < b <= c == d` becomes one `ComparisonChain`.
+fn parse_comparison_chain(
+    ptokens: &mut FirePeekablePositionedToken,
+    first: FirePositionedExpression,
+    operator: FireBinaryOperator,
+    second: FirePositionedExpression,
+    operand_bp: u8,
+    statement_level: bool,
+) -> Result<FirePositionedExpression, FireError> {
+    let position = first.position.clone();
+    let mut operands = vec![first, second];
+    let mut operators = vec![operator];
+
+    while is_next_comparison(ptokens) {
+        let operator = match ptokens.next() {
+            Some(token) => match binary_operator_from_token(&token.value) {
+                Some(operator) => operator,
+                None => break,
+            },
+            None => break,
+        };
+
+        let operand = match parse_expression_bp(ptokens, operand_bp, statement_level) {
+            Ok(operand) => operand,
+            Err(e) => return Err(e),
+        };
+
+        operators.push(operator);
+        operands.push(operand);
+    }
+
+    Ok(FirePositioned {
+        position,
+        value: FireExpression::ComparisonChain {
+            operands,
+            operators,
+        },
+    })
 }
 
 fn binary_binding_power(op: &FireBinaryOperator) -> (u8, u8) {

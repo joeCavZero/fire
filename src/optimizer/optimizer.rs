@@ -795,6 +795,28 @@ fn optimize_expression(
             }
         }
 
+        FireExpression::ComparisonChain {
+            operands,
+            operators,
+        } => {
+            let mut optimized = Vec::new();
+
+            for operand in operands {
+                match optimize_expression(operand, config, constants) {
+                    Ok(v) => optimized.push(v),
+                    Err(e) => return Err(e),
+                }
+            }
+
+            FirePositioned {
+                position,
+                value: FireExpression::ComparisonChain {
+                    operands: optimized,
+                    operators,
+                },
+            }
+        }
+
         FireExpression::FuncCall(call) => {
             let function = match optimize_expression(*call.function, config, constants) {
                 Ok(v) => v,

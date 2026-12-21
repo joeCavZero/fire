@@ -564,16 +564,11 @@ fn apply_int_operation(
         NumericBinaryOperation::Subtract => left.checked_sub(right),
         NumericBinaryOperation::Multiply => left.checked_mul(right),
         NumericBinaryOperation::Divide => left.checked_div(right),
-        NumericBinaryOperation::Power => {
-            if right < 0 {
-                return Some(FireCell::Float32((left as f32).powf(right as f32)));
-            }
-
-            match u32::try_from(right) {
-                Ok(exponent) => left.checked_pow(exponent),
-                Err(_) => None,
-            }
-        }
+        // A negative exponent would need a float result: no implicit conversion.
+        NumericBinaryOperation::Power => match u32::try_from(right) {
+            Ok(exponent) => left.checked_pow(exponent),
+            Err(_) => None,
+        },
         NumericBinaryOperation::Remainder => left.checked_rem(right),
     };
 
@@ -626,38 +621,9 @@ fn apply_byte_operation(
     }
 }
 
-fn apply_mixed_int_operation(
-    left: i128,
-    right: i128,
-    operation: NumericBinaryOperation,
-) -> Option<FireCell> {
-    let value = match operation {
-        NumericBinaryOperation::Add => left.checked_add(right),
-        NumericBinaryOperation::Subtract => left.checked_sub(right),
-        NumericBinaryOperation::Multiply => left.checked_mul(right),
-        NumericBinaryOperation::Divide => left.checked_div(right),
-        NumericBinaryOperation::Power => {
-            if right < 0 {
-                return Some(FireCell::Float32((left as f32).powf(right as f32)));
-            }
-
-            match u32::try_from(right) {
-                Ok(exponent) => left.checked_pow(exponent),
-                Err(_) => None,
-            }
-        }
-        NumericBinaryOperation::Remainder => left.checked_rem(right),
-    };
-
-    match value {
-        Some(value) => match isize::try_from(value) {
-            Ok(value) => Some(FireCell::Int(value)),
-            Err(_) => None,
-        },
-        None => None,
-    }
-}
-
+/// Arithmetic on two numeric cells of the same type. Mixed types are rejected
+/// before this is called (no implicit conversion). `None` means the operation
+/// failed (overflow, division by zero, negative integer exponent).
 fn binary_numeric_cells(
     left: &FireCell,
     right: &FireCell,
@@ -667,78 +633,14 @@ fn binary_numeric_cells(
         (FireCell::Float64(left), FireCell::Float64(right)) => {
             apply_float64_operation(*left, *right, operation)
         }
-        (FireCell::Float64(left), FireCell::Float32(right)) => {
-            apply_float64_operation(*left, *right as f64, operation)
-        }
-        (FireCell::Float64(left), FireCell::Int(right)) => {
-            apply_float64_operation(*left, *right as f64, operation)
-        }
-        (FireCell::Float64(left), FireCell::Uint(right)) => {
-            apply_float64_operation(*left, *right as f64, operation)
-        }
-        (FireCell::Float64(left), FireCell::Byte(right)) => {
-            apply_float64_operation(*left, *right as f64, operation)
-        }
-        (FireCell::Float32(left), FireCell::Float64(right)) => {
-            apply_float64_operation(*left as f64, *right, operation)
-        }
-        (FireCell::Int(left), FireCell::Float64(right)) => {
-            apply_float64_operation(*left as f64, *right, operation)
-        }
-        (FireCell::Uint(left), FireCell::Float64(right)) => {
-            apply_float64_operation(*left as f64, *right, operation)
-        }
-        (FireCell::Byte(left), FireCell::Float64(right)) => {
-            apply_float64_operation(*left as f64, *right, operation)
-        }
-
         (FireCell::Float32(left), FireCell::Float32(right)) => {
             apply_float32_operation(*left, *right, operation)
         }
-        (FireCell::Float32(left), FireCell::Int(right)) => {
-            apply_float32_operation(*left, *right as f32, operation)
-        }
-        (FireCell::Float32(left), FireCell::Uint(right)) => {
-            apply_float32_operation(*left, *right as f32, operation)
-        }
-        (FireCell::Float32(left), FireCell::Byte(right)) => {
-            apply_float32_operation(*left, *right as f32, operation)
-        }
-        (FireCell::Int(left), FireCell::Float32(right)) => {
-            apply_float32_operation(*left as f32, *right, operation)
-        }
-        (FireCell::Uint(left), FireCell::Float32(right)) => {
-            apply_float32_operation(*left as f32, *right, operation)
-        }
-        (FireCell::Byte(left), FireCell::Float32(right)) => {
-            apply_float32_operation(*left as f32, *right, operation)
-        }
-
         (FireCell::Int(left), FireCell::Int(right)) => {
             apply_int_operation(*left, *right, operation)
         }
-        (FireCell::Int(left), FireCell::Uint(right)) => match i128::try_from(*right) {
-            Ok(right) => apply_mixed_int_operation(*left as i128, right, operation),
-            Err(_) => None,
-        },
-        (FireCell::Uint(left), FireCell::Int(right)) => match i128::try_from(*left) {
-            Ok(left) => apply_mixed_int_operation(left, *right as i128, operation),
-            Err(_) => None,
-        },
-        (FireCell::Int(left), FireCell::Byte(right)) => {
-            apply_int_operation(*left, *right as isize, operation)
-        }
-        (FireCell::Byte(left), FireCell::Int(right)) => {
-            apply_int_operation(*left as isize, *right, operation)
-        }
         (FireCell::Uint(left), FireCell::Uint(right)) => {
             apply_uint_operation(*left, *right, operation)
-        }
-        (FireCell::Uint(left), FireCell::Byte(right)) => {
-            apply_uint_operation(*left, *right as usize, operation)
-        }
-        (FireCell::Byte(left), FireCell::Uint(right)) => {
-            apply_uint_operation(*left as usize, *right, operation)
         }
         (FireCell::Byte(left), FireCell::Byte(right)) => {
             apply_byte_operation(*left, *right, operation)
@@ -746,6 +648,109 @@ fn binary_numeric_cells(
 
         _ => None,
     }
+}
+
+fn numeric_operation_symbol(operation: NumericBinaryOperation) -> &'static str {
+    match operation {
+        NumericBinaryOperation::Add => "+",
+        NumericBinaryOperation::Subtract => "-",
+        NumericBinaryOperation::Multiply => "*",
+        NumericBinaryOperation::Divide => "/",
+        NumericBinaryOperation::Power => "**",
+        NumericBinaryOperation::Remainder => "%",
+    }
+}
+
+/// The type name of a numeric cell, or `None` when the cell is not a number.
+fn numeric_kind_name(cell: &FireCell) -> Option<&'static str> {
+    match cell {
+        FireCell::Int(_) => Some("int"),
+        FireCell::Uint(_) => Some("uint"),
+        FireCell::Byte(_) => Some("byte"),
+        FireCell::Float32(_) => Some("f32"),
+        FireCell::Float64(_) => Some("f64"),
+        _ => None,
+    }
+}
+
+/// Error for two numbers of different types: Fire never converts implicitly.
+fn mixed_numeric_error(operator: &str, left: &FireCell, right: &FireCell) -> Option<FireError> {
+    let (left_kind, right_kind) = match (numeric_kind_name(left), numeric_kind_name(right)) {
+        (Some(left_kind), Some(right_kind)) => (left_kind, right_kind),
+        _ => return None,
+    };
+
+    if left_kind == right_kind {
+        return None;
+    }
+
+    Some(FireError::NoImplicitConversion(format!(
+        "cannot apply '{}' to {} and {}: there is no implicit conversion, convert one side with 'as' (e.g. 'x as {}')",
+        operator, left_kind, right_kind, left_kind
+    )))
+}
+
+fn mixed_numeric_value_error(
+    operator: &str,
+    left: &FireValue,
+    right: &FireValue,
+) -> Option<FireError> {
+    match (left, right) {
+        (FireValue::Cell(left), FireValue::Cell(right)) => {
+            mixed_numeric_error(operator, left, right)
+        }
+        _ => None,
+    }
+}
+
+fn value_kind_name(value: &FireValue) -> &'static str {
+    match value {
+        FireValue::Cell(cell) => match cell {
+            FireCell::Nil => "nil",
+            FireCell::Bool(_) => "bool",
+            FireCell::Reference(_) => "reference",
+            other => numeric_kind_name(other).unwrap_or("value"),
+        },
+        FireValue::Box(boxed) => match boxed {
+            FireBox::String(_) => "string",
+            FireBox::Object(_) => "object",
+            FireBox::Vector(_) => "vector",
+            FireBox::Type(_) => "type",
+            FireBox::Module(_) => "module",
+            FireBox::Thread(_) => "thread",
+            FireBox::Function(_) => "function",
+            FireBox::Operation(_) => "operation",
+        },
+    }
+}
+
+/// Error for a built-in binary operator that has no meaning for its operands
+/// and no custom operation (`__add`, ...) to handle them.
+fn unsupported_binary_operation(
+    env: &FireEnv,
+    thread: FireHeapPtr,
+    operator: &str,
+    instruction: FireInstruction,
+) -> FireError {
+    let (left, right) = match get_binary_operation_values(env, thread, instruction.clone()) {
+        Ok(values) => values,
+        Err(e) => return e,
+    };
+
+    let left_kind = value_kind_name(&left);
+    let right_kind = value_kind_name(&right);
+
+    let hint = match operator {
+        "+" if left_kind == "string" || right_kind == "string" => "; concatenate strings with '..'",
+        ".." => "; '..' concatenates strings, convert other values with 'as string'",
+        "&" | "|" => "; '&' and '|' only combine bools (there are no bitwise operators)",
+        _ => "",
+    };
+
+    FireError::UnsupportedOperation(format!(
+        "cannot apply '{}' to {} and {}{}",
+        operator, left_kind, right_kind, hint
+    ))
 }
 
 fn resolve_numeric_cell(env: &FireEnv, cell: &FireCell) -> Result<Option<FireCell>, FireError> {
@@ -812,6 +817,23 @@ fn execute_binary_numeric_operation(
             return Err(e.push(FireError::InvalidInstruction(instruction)));
         }
     };
+
+    if let Some(error) =
+        mixed_numeric_error(numeric_operation_symbol(operation), &left_cell, &right_cell)
+    {
+        return Err(error);
+    }
+
+    if let (NumericBinaryOperation::Power, FireCell::Int(_), FireCell::Int(exponent)) =
+        (operation, &left_cell, &right_cell)
+    {
+        if *exponent < 0 {
+            return Err(FireError::NoImplicitConversion(
+                "an int raised to a negative exponent is not an int: convert to a float with 'as' (e.g. '(x as f32) ** (n as f32)')"
+                    .to_string(),
+            ));
+        }
+    }
 
     let result = match binary_numeric_cells(&left_cell, &right_cell, operation) {
         Some(result) => result,
@@ -1243,6 +1265,11 @@ fn execute_binary_equals_operation(
         }
     };
 
+    if let Some(error) = mixed_numeric_value_error(if invert { "!=" } else { "==" }, &left, &right)
+    {
+        return Err(error);
+    }
+
     if !value_supports_builtin_equals(&left) || !value_supports_builtin_equals(&right) {
         return Ok(false);
     }
@@ -1263,6 +1290,7 @@ fn execute_binary_comparison_operation(
     env: &mut FireEnv,
     thread: FireHeapPtr,
     instruction: FireInstruction,
+    operator: &str,
     operation: fn(&FireValue, &FireValue) -> Result<bool, FireError>,
 ) -> Result<bool, FireError> {
     let (left, right) = match get_binary_operation_values(env, thread, instruction.clone()) {
@@ -1271,6 +1299,10 @@ fn execute_binary_comparison_operation(
             return Err(e);
         }
     };
+
+    if let Some(error) = mixed_numeric_value_error(operator, &left, &right) {
+        return Err(error);
+    }
 
     let result = match operation(&left, &right) {
         Ok(result) => result,
@@ -2190,7 +2222,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, "+", instruction));
                     }
                 };
 
@@ -2229,7 +2261,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, "-", instruction));
                     }
                 };
 
@@ -2268,7 +2300,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, "*", instruction));
                     }
                 };
 
@@ -2306,7 +2338,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, "/", instruction));
                     }
                 };
 
@@ -2344,7 +2376,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, "**", instruction));
                     }
                 };
 
@@ -2382,7 +2414,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, "%", instruction));
                     }
                 };
 
@@ -2451,7 +2483,12 @@ pub fn execute_instruction(
                         Some(custom) => custom.clone(),
 
                         None => {
-                            return Err(FireError::InvalidInstruction(instruction));
+                            return Err(unsupported_binary_operation(
+                                env,
+                                thread,
+                                "..",
+                                instruction,
+                            ));
                         }
                     };
 
@@ -2488,7 +2525,12 @@ pub fn execute_instruction(
                         Some(custom) => custom.clone(),
 
                         None => {
-                            return Err(FireError::InvalidInstruction(instruction));
+                            return Err(unsupported_binary_operation(
+                                env,
+                                thread,
+                                "&",
+                                instruction,
+                            ));
                         }
                     };
 
@@ -2525,7 +2567,12 @@ pub fn execute_instruction(
                         Some(custom) => custom.clone(),
 
                         None => {
-                            return Err(FireError::InvalidInstruction(instruction));
+                            return Err(unsupported_binary_operation(
+                                env,
+                                thread,
+                                "|",
+                                instruction,
+                            ));
                         }
                     };
 
@@ -2594,7 +2641,12 @@ pub fn execute_instruction(
                         Some(custom) => custom.clone(),
 
                         None => {
-                            return Err(FireError::InvalidInstruction(instruction));
+                            return Err(unsupported_binary_operation(
+                                env,
+                                thread,
+                                "==",
+                                instruction,
+                            ));
                         }
                     };
 
@@ -2629,7 +2681,12 @@ pub fn execute_instruction(
                         Some(custom) => custom.clone(),
 
                         None => {
-                            return Err(FireError::InvalidInstruction(instruction));
+                            return Err(unsupported_binary_operation(
+                                env,
+                                thread,
+                                "!=",
+                                instruction,
+                            ));
                         }
                     };
 
@@ -2677,6 +2734,7 @@ pub fn execute_instruction(
             env,
             thread,
             instruction.clone(),
+            ">",
             FireValue::greater_than,
         ) {
             Ok(true) => {}
@@ -2686,7 +2744,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, ">", instruction));
                     }
                 };
 
@@ -2715,6 +2773,7 @@ pub fn execute_instruction(
             env,
             thread,
             instruction.clone(),
+            ">=",
             FireValue::greater_equals_than,
         ) {
             Ok(true) => {}
@@ -2724,7 +2783,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, ">=", instruction));
                     }
                 };
 
@@ -2753,6 +2812,7 @@ pub fn execute_instruction(
             env,
             thread,
             instruction.clone(),
+            "<",
             FireValue::less_than,
         ) {
             Ok(true) => {}
@@ -2762,7 +2822,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, "<", instruction));
                     }
                 };
 
@@ -2791,6 +2851,7 @@ pub fn execute_instruction(
             env,
             thread,
             instruction.clone(),
+            "<=",
             FireValue::less_equals_than,
         ) {
             Ok(true) => {}
@@ -2800,7 +2861,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_binary_operation(env, thread, "<=", instruction));
                     }
                 };
 

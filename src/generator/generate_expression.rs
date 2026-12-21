@@ -103,6 +103,16 @@ pub fn generate_expression(
 
             Ok(())
         }
+        FireExpression::ComparisonChain {
+            operands,
+            operators,
+        } => generate_comparison_chain(
+            env,
+            context,
+            operands,
+            operators,
+            expression.position.clone(),
+        ),
         FireExpression::Type(type_expression) => {
             generate_type_expression(env, context, type_expression)
         }
@@ -170,6 +180,68 @@ pub fn generate_expression(
             expression.position.clone(),
         ),
     }
+}
+
+/// `o0 op1 o1 op2 o2 ...` as `(o0 op1 o1) & (o1 op2 o2) & ...`. Every operand
+/// is evaluated once, left to right; inner operands are kept in temporaries
+/// because each one is the right side of one comparison and the left side of
+/// the next. Every comparison runs (`&` does not short-circuit).
+pub fn generate_comparison_chain(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    operands: &Vec<FirePositionedExpression>,
+    operators: &Vec<FireBinaryOperator>,
+    pos: FirePosition,
+) -> Result<(), FireError> {
+    if operands.len() != operators.len() + 1 || operators.is_empty() {
+        return Err(FireError::new_positioned_message(
+            "malformed comparison chain".to_string(),
+            pos,
+        ));
+    }
+
+    let mut previous: Option<usize> = None;
+
+    for (index, operand) in operands.iter().enumerate() {
+        if let Some(local) = previous {
+            context.push_positioned_instruction(FireInstruction::PushLocal(local), pos.clone());
+        }
+
+        let is_inner = index > 0 && index + 1 < operands.len();
+        let temporary = if is_inner {
+            Some(generate_reserved_temporary_local(env, context, pos.clone()))
+        } else {
+            None
+        };
+
+        match generate_expression(env, context, operand) {
+            Ok(()) => {}
+            Err(e) => {
+                return Err(e.push(FireError::InvalidState(
+                    "failed while generating comparison chain".to_string(),
+                )));
+            }
+        }
+
+        if let Some(local) = temporary {
+            context.push_positioned_instruction(FireInstruction::StoreLocal(local), pos.clone());
+            context.push_positioned_instruction(FireInstruction::PushLocal(local), pos.clone());
+        }
+
+        if index == 0 {
+            continue;
+        }
+
+        generate_binary_operator(context, &operators[index - 1], operand.position.clone());
+
+        if index > 1 {
+            context.push_positioned_instruction(FireInstruction::And, pos.clone());
+        }
+
+        previous = temporary;
+    }
+
+    Ok(())
 }
 
 pub fn generate_method_call(

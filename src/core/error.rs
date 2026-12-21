@@ -129,6 +129,15 @@ pub enum FireError {
 
     DivisionByZero,
 
+    /// Operands of two different types where Fire would have to convert one
+    /// of them implicitly (`1 + 1.5`, `1 < 1.5`, `1 == 1u`). Conversion is
+    /// only explicit, with `as`.
+    NoImplicitConversion(String),
+
+    /// A built-in operator applied to values it does not support and no
+    /// custom operation handles them (`"a" + "b"`, `1 & 2`).
+    UnsupportedOperation(String),
+
     ArithmeticOverflow,
 
     ArithmeticUnderflow,
