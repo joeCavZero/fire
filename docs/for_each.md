@@ -84,4 +84,4 @@ The VM instructions behind it:
 | `IterNext`  | `iterable, version, index` → `bool`         |
 | `IterKey`   | `iterable, index` → `index or key`          |
 | `IterValue` | `iterable, index` → `value`                 |
-| `BindLocal` | `value` → (binds a local even over a const) |
+| `BindLocal` | `value` → (binds a local, whatever it held)  |

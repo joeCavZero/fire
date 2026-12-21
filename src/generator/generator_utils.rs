@@ -16,6 +16,11 @@ pub struct FireGeneratorContext {
     scopes: Vec<HashMap<String, usize>>,
     /// Per scope, the names in `scopes` that were bound by a type declaration.
     type_scopes: Vec<HashSet<String>>,
+    /// Per scope, the names in `scopes` bound by a `const` declaration (or a
+    /// `for each` variable). Only these refuse assignment: whether a binding
+    /// can be reassigned is decided by its declaration alone, never by the
+    /// value it holds.
+    const_scopes: Vec<HashSet<String>>,
     /// Globals bound by a type declaration.
     type_globals: HashSet<String>,
     scope_starts: Vec<usize>,
@@ -42,6 +47,7 @@ impl FireGeneratorContext {
 
             scopes: vec![HashMap::new()],
             type_scopes: vec![HashSet::new()],
+            const_scopes: vec![HashSet::new()],
             type_globals: HashSet::new(),
             scope_starts: vec![0],
             next_local: 0,
@@ -62,6 +68,7 @@ impl FireGeneratorContext {
 
             scopes: vec![HashMap::new()],
             type_scopes: vec![HashSet::new()],
+            const_scopes: vec![HashSet::new()],
             type_globals: self.type_globals.clone(),
             scope_starts: vec![0],
             next_local: 0,
@@ -247,6 +254,8 @@ impl FireGeneratorContext {
         }
     }
 
+    /// A new local named `name` in the current scope starts as a plain `var`
+    /// binding: it is neither a type nor a const until marked.
     fn unmark_type_name(&mut self, name: &str) {
         match self.type_scopes.last_mut() {
             Some(types) => {
@@ -254,6 +263,51 @@ impl FireGeneratorContext {
             }
             None => {}
         }
+
+        match self.const_scopes.last_mut() {
+            Some(consts) => {
+                consts.remove(name);
+            }
+            None => {}
+        }
+    }
+
+    /// Records that the local `name`, just created in the current scope, is a
+    /// const binding: assigning to it is an error.
+    pub fn mark_local_const(&mut self, name: String) {
+        while self.const_scopes.len() < self.scopes.len() {
+            self.const_scopes.push(HashSet::new());
+        }
+
+        match self.const_scopes.last_mut() {
+            Some(consts) => {
+                consts.insert(name);
+            }
+            None => {}
+        }
+    }
+
+    /// Whether the innermost local named `name` is a const binding.
+    pub fn is_const_local(&self, name: &str) -> bool {
+        let mut index = self.scopes.len();
+
+        while index > 0 {
+            index -= 1;
+
+            let scope = match self.scopes.get(index) {
+                Some(scope) => scope,
+                None => continue,
+            };
+
+            if scope.contains_key(name) {
+                return match self.const_scopes.get(index) {
+                    Some(consts) => consts.contains(name),
+                    None => false,
+                };
+            }
+        }
+
+        false
     }
 
     /// Records that the local `name`, just created in the current scope, holds
@@ -302,6 +356,7 @@ impl FireGeneratorContext {
     pub fn push_scope(&mut self) {
         self.scopes.push(HashMap::new());
         self.type_scopes.push(HashSet::new());
+        self.const_scopes.push(HashSet::new());
         self.scope_starts.push(self.next_local);
     }
 
@@ -309,6 +364,7 @@ impl FireGeneratorContext {
         if self.scopes.len() > 1 {
             self.scopes.pop();
             self.type_scopes.pop();
+            self.const_scopes.pop();
 
             match self.scope_starts.pop() {
                 Some(start) => {
@@ -548,6 +604,10 @@ pub fn generate_local_variable(
 
     for name in &variables.value.names {
         locals.push(context.create_local(name.name.value.clone()));
+
+        if immutable {
+            context.mark_local_const(name.name.value.clone());
+        }
     }
 
     for local in locals.into_iter().rev() {
@@ -704,6 +764,9 @@ pub fn generate_local_type_declaration(
     }
 
     let local = context.create_local(declaration.value.name.value.clone());
+    if immutable {
+        context.mark_local_const(declaration.value.name.value.clone());
+    }
     context.mark_local_type(declaration.value.name.value.clone());
     context.push_positioned_instruction(
         FireInstruction::BindLocal(local),
@@ -737,6 +800,9 @@ pub fn generate_structured_local_type_declaration(
     generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
 
     let local = context.create_local(declaration.value.name.value.clone());
+    if immutable {
+        context.mark_local_const(declaration.value.name.value.clone());
+    }
     context.mark_local_type(declaration.value.name.value.clone());
     context.push_positioned_instruction(
         FireInstruction::BindLocal(local),
@@ -933,6 +999,11 @@ pub fn generate_assignment_value(
     };
 
     let local = context.get_local(&identifier.value);
+
+    if local.is_some() && context.is_const_local(&identifier.value) {
+        return Err(const_assignment_error(identifier));
+    }
+
     let global = if local.is_none() {
         get_allocated_global(env, context, &identifier.value)
     } else {
@@ -947,7 +1018,7 @@ pub fn generate_assignment_value(
             );
         }
         Some(FireBinded::Immutable(_)) => {
-            return Err(FireError::CannotMutateImmutable);
+            return Err(const_assignment_error(identifier));
         }
         None => {}
     }
@@ -1414,6 +1485,9 @@ pub fn generate_local_module_declaration(
     }
     generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
     let local = context.create_local(declaration.value.name.value.clone());
+    if immutable {
+        context.mark_local_const(declaration.value.name.value.clone());
+    }
     context.push_positioned_instruction(
         FireInstruction::BindLocal(local),
         declaration.position.clone(),
@@ -1567,4 +1641,18 @@ pub fn shadowed_type_error(name: &FirePositioned<String>) -> FireError {
         ),
         name.position.clone(),
     )
+}
+
+/// Assigning to a name declared `const` (or a `for each` variable).
+fn const_assignment_error(name: &FirePositioned<String>) -> FireError {
+    FireError::Stack(vec![
+        FireError::CannotMutateImmutable,
+        FireError::new_positioned_message(
+            format!(
+                "cannot assign to '{}': it is declared const (declare it with 'var' to reassign it)",
+                name.value
+            ),
+            name.position.clone(),
+        ),
+    ])
 }

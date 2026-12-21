@@ -135,5 +135,38 @@ while i < n { const step = i; i++; }             // fine
 - Shadowing works in the same scope and in inner scopes: `const c = 1;
   var c = 2; c = 3;` is valid (the second `c` is a new, mutable binding).
 - In the bytecode, declarations use `BindLocal` (new binding) and assignments
-  use `StoreLocal` (which refuses a const).
+  use `StoreLocal`. Assignment to a const local is rejected when the code is
+  compiled ("cannot assign to 'c': it is declared const").
+
+## Bindings and read-only values
+
+Two separate things decide what can change:
+
+1. **The binding** (the name). Whether a name can be reassigned is decided only
+   by how it was declared. `var`, `x as y;` and function parameters can always
+   be reassigned; `const`, `x as const y;` and `for each` variables never can.
+   The value a name was initialized with does not matter.
+2. **The value it refers to.** A container (vector, map, object, module)
+   reached through a `const` is read only, deeply. That mark travels with the
+   reference, so any binding holding it, `var` or parameter, still cannot
+   change the container.
+
+```fire
+mod m { const x = 1; }
+var a = m:x;  a = 3;            // fine: a copy of the number, in a var
+
+const v = [1];
+var b = v[0]; b = 3;            // fine
+var c = v;    c = [2];          // fine: c now holds another vector
+var d = v;    d[0] = 1;         // error: d refers to the const vector
+
+func f(p) { p = 3; }            // fine for any argument, f(m:x) included
+func g(p) { p[0] = 1; }         // g(v) is an error: v is read only
+
+const k = 1;  k = 2;            // error: k is const
+```
+
+Scalars (numbers, bools, nil) are always copied into the new binding, so a
+copy is never read only. Fields of a const object and keys of a const map
+work the same way: `var a = o.x; a = 5;` is fine, `var b = o; b.x = 2;` is not.
 

@@ -1483,6 +1483,20 @@ fn execute_binary_comparison_operation(
     }
 }
 
+/// The cell a local slot keeps for a value. A scalar is a plain copy, so it
+/// carries no read-only mark (reading `m:x` of a const member gives an
+/// ordinary number). A reference keeps its mark: a `var` holding a const
+/// container can be reassigned, but the container stays read only through it.
+fn local_binding_value(value: FireBindedCell) -> FireBindedCell {
+    match value {
+        FireBinded::Immutable(FireCell::Reference(ptr)) => {
+            FireBinded::Immutable(FireCell::Reference(ptr))
+        }
+        FireBinded::Immutable(cell) => FireBinded::Mutable(cell),
+        mutable => mutable,
+    }
+}
+
 pub fn execute_instruction(
     instruction: FireInstruction,
     instruction_position: FirePosition,
@@ -1590,21 +1604,12 @@ pub fn execute_instruction(
                 return Ok(None);
             }
 
-            let current = match env.get_thread_local(thread, local).cloned() {
-                Ok(current) => current,
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            };
-
-            match current {
-                FireBinded::Immutable(_) => {
-                    return Err(FireError::CannotMutateImmutable);
-                }
-
-                FireBinded::Mutable(_) => {}
-            }
-
+            // Whether the slot may be reassigned is decided by its declaration,
+            // checked by the generator (a const local is never a StoreLocal
+            // target). The cell's own binding only says whether the value it
+            // refers to is read only.
             let value = match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
-                Ok(value) => value,
+                Ok(value) => local_binding_value(value),
                 Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
             };
 
@@ -1633,7 +1638,7 @@ pub fn execute_instruction(
             }
 
             let value = match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
-                Ok(value) => value,
+                Ok(value) => local_binding_value(value),
                 Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
             };
 

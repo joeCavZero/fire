@@ -203,6 +203,10 @@ pub fn generate_local_function_declaration(
 
             let local = context.create_local(declaration.value.name.value.clone());
 
+            if immutable {
+                context.mark_local_const(declaration.value.name.value.clone());
+            }
+
             context.push_positioned_instruction(
                 FireInstruction::BindLocal(local),
                 declaration.position.clone(),

@@ -1,6 +1,10 @@
 //! Declarations (`var` and `const`) always create a new binding (`BindLocal`),
 //! so a `const` declared inside a loop body works on every iteration.
-//! Assignment (`StoreLocal`) still refuses to change a const.
+//! Assignment still refuses to change a const.
+//!
+//! Whether a binding can be reassigned depends only on its declaration: `var`
+//! and parameters always can, `const` never can. Separately, a reference to a
+//! const container stays read only through any binding that holds it.
 
 use fire::core::*;
 
@@ -232,4 +236,182 @@ fn shadowing_still_works() {
         ),
         12
     );
+}
+
+// ------------------------------------------- binding vs read-only values
+
+fn run_program(source: &str) -> Result<FireCell, FireError> {
+    let mut env = FireEnv::new();
+    let unit = env.load_program_from_source(source, 0)?;
+    env.run(unit.init().expect("program init function"), &unit)?;
+    env.run_global_function("main", &unit, vec![])
+        .map(|cell| cell.value().clone())
+}
+
+fn program_int(source: &str) -> isize {
+    match run_program(source) {
+        Ok(FireCell::Int(value)) => value,
+        other => panic!("expected an int from {:?}, got {:?}", source, other),
+    }
+}
+
+fn assert_program_const_error(source: &str) {
+    match run_program(source) {
+        Ok(value) => panic!("expected {:?} to fail, got {:?}", source, value),
+        Err(e) => {
+            let text = format!("{:?}", e);
+            assert!(text.contains("CannotMutateImmutable"), "{}", text);
+        }
+    }
+}
+
+#[test]
+fn var_copy_of_a_const_module_member_can_be_reassigned() {
+    assert_eq!(
+        run_int("mod m { const x = 1; } var a = m:x; a = 3; return a;"),
+        3
+    );
+    assert_eq!(
+        run_int("mod m { const x = 1; } var a = m:x; a++; a += 10; return a;"),
+        12
+    );
+    assert_eq!(
+        program_int("mod m { const x = 1; } func main() { var a = m:x; a = 3; return a; }"),
+        3
+    );
+    // The member itself is still const.
+    assert_const_error("mod m { const x = 1; } m:x = 5; return 0;");
+}
+
+#[test]
+fn var_copy_of_a_const_vector_item_can_be_reassigned() {
+    assert_eq!(run_int("const v = [1]; var a = v[0]; a = 3; return a;"), 3);
+    assert_eq!(
+        run_int("const v = [1]; var a = v[0]; a = 3; return v[0];"),
+        1
+    );
+}
+
+#[test]
+fn var_holding_a_const_container_can_be_reassigned_but_not_mutated() {
+    assert_eq!(
+        run_int("const v = [1]; var a = v; a = [2]; return a[0];"),
+        2
+    );
+    assert_eq!(
+        run_int("const v = [1]; var a = v; a = [2]; a[0] = 7; return a[0] * 10 + v[0];"),
+        71
+    );
+    assert_const_error("const v = [1]; var a = v; a[0] = 1; return 0;");
+    // Deep: a nested container read from a const one is read only too.
+    assert_const_error("const v = [[1]]; var a = v[0]; a[0] = 2; return 0;");
+    assert_eq!(
+        run_int("const v = [[1]]; var a = v[0]; a = [5]; return a[0];"),
+        5
+    );
+}
+
+#[test]
+fn parameters_can_always_be_reassigned() {
+    assert_eq!(
+        run_int("mod m { const x = 1; } var f = func(a) { a = 3; return a; }; return f(m:x);"),
+        3
+    );
+    assert_eq!(
+        program_int(
+            "mod m { const x = 1; } func f(a) { a = 3; return a; } func main() { return f(m:x); }"
+        ),
+        3
+    );
+    assert_eq!(
+        run_int("const v = [1]; var f = func(a) { a = [4]; return a[0]; }; return f(v);"),
+        4
+    );
+    // A const container passed as an argument stays read only.
+    assert_const_error("const v = [1]; var f = func(a) { a[0] = 4; return 0; }; return f(v);");
+}
+
+#[test]
+fn as_declarations_follow_their_declaration() {
+    assert_eq!(
+        run_int("mod m { const x = 1; } m:x as y; y = 2; return y;"),
+        2
+    );
+    assert_const_error("mod m { const x = 1; } m:x as const y; y = 2; return y;");
+    assert_const_error("var x = 1; x as const y; y = 2; return y;");
+    assert_eq!(
+        run_int("[1] as const c; var d = c; d = [2]; return d[0];"),
+        2
+    );
+    assert_const_error("[1] as const c; var d = c; d[0] = 2; return 0;");
+    assert_const_error("[1] as const c; c[0] = 2; return 0;");
+}
+
+#[test]
+fn const_object_and_const_fields() {
+    // A const object: its fields are read only, copies of them are not.
+    assert_eq!(
+        run_int("type P { var x; } const o = P:{x = 1}; var a = o.x; a = 5; return a;"),
+        5
+    );
+    assert_const_error("type P { var x; } const o = P:{x = 1}; var b = o; b.x = 2; return 0;");
+    assert_eq!(
+        run_int(
+            "type P { var x; } const o = P:{x = 1}; var b = o; b = P:{x = 3}; b.x = 4; return b.x;"
+        ),
+        4
+    );
+    // A const field of a var object.
+    assert_eq!(
+        run_int("type P { const c = 1; var x; } var o = P:{x = 1}; var a = o.c; a = 9; return a;"),
+        9
+    );
+    assert_const_error("type P { const c = 1; var x; } var o = P:{x = 1}; o.c = 2; return 0;");
+}
+
+#[test]
+fn const_map() {
+    assert_eq!(
+        run_int(r#"const m = {"a" = 1}; var a = m["a"]; a = 2; return a;"#),
+        2
+    );
+    assert_const_error(r#"const m = {"a" = 1}; var b = m; b["a"] = 2; return 0;"#);
+    assert_const_error(r#"const m = {"a" = 1}; var b = m; b.remove("a"); return 0;"#);
+    assert_eq!(
+        run_int(r#"const m = {"a" = 1}; var b = m; b = {"a" = 5}; b["a"] = 6; return b["a"];"#),
+        6
+    );
+}
+
+#[test]
+fn const_bindings_still_refuse_assignment() {
+    assert_const_error("const c = 1; c = 2; return c;");
+    assert_const_error("const c = [1]; c = [2]; return 0;");
+    assert_const_error("const c = 1; c++; return c;");
+    assert_const_error("const c = 1; c += 1; return c;");
+    assert_const_error("const c = 1; if true { c = 2; } return c;");
+    assert_const_error("const f = func() { return 1; }; f = 2; return 0;");
+    // A const in an inner scope does not affect the outer var.
+    assert_eq!(
+        run_int("var c = 1; if true { const c = 2; } c = 5; return c;"),
+        5
+    );
+    // Globals in a program.
+    assert_eq!(
+        program_int("const g = [1]; func main() { var a = g; a = [2]; return a[0]; }"),
+        2
+    );
+    assert_program_const_error("const g = [1]; func main() { g = [3]; return 0; }");
+    assert_program_const_error("const g = [1]; func main() { var a = g; a[0] = 3; return 0; }");
+}
+
+#[test]
+fn const_assignment_error_names_the_binding() {
+    match run("const total = 1; total = 2; return 0;") {
+        Ok(value) => panic!("expected an error, got {:?}", value),
+        Err(e) => {
+            let text = format!("{:?}", e);
+            assert!(text.contains("cannot assign to 'total'"), "{}", text);
+        }
+    }
 }

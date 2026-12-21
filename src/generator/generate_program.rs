@@ -484,7 +484,11 @@ fn generate_module_members_into_existing_module_scope(
         context.push_positioned_instruction(FireInstruction::Duplicate, pos.clone());
         context.push_positioned_instruction(FireInstruction::BindLocal(local), pos.clone());
         context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), pos);
-        context.insert_local(name, local);
+        context.insert_local(name.clone(), local);
+
+        if immutable {
+            context.mark_local_const(name);
+        }
     }
 
     Ok(())
@@ -533,7 +537,11 @@ fn generate_module_scope_variables(
     }
 
     for (name, local) in bindings {
-        context.insert_local(name, local);
+        context.insert_local(name.clone(), local);
+
+        if immutable {
+            context.mark_local_const(name);
+        }
     }
 
     Ok(())

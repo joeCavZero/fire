@@ -274,6 +274,7 @@ pub fn generate_for_each_statement(
         context.push_positioned_instruction(FireInstruction::MakeImmutable, name_pos.clone());
 
         let local = context.create_local(name.name.value.clone());
+        context.mark_local_const(name.name.value.clone());
 
         context.push_positioned_instruction(FireInstruction::BindLocal(local), name_pos);
     }
