@@ -1,0 +1,960 @@
+use crate::core::*;
+use crate::lexer::*;
+use crate::parser::parse_function_literal::*;
+use crate::parser::parse_function_params::*;
+use crate::parser::parse_module_literal::*;
+use crate::parser::parse_object_literal::*;
+use crate::parser::parse_operation_literal::*;
+use crate::parser::parse_type_expression::*;
+use crate::parser::parse_type_literal::*;
+use crate::parser::parse_vector_literal::*;
+use crate::parser::parser::*;
+
+pub fn parse_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedExpression, FireError> {
+    parse_expression_bp(ptokens, 0, true)
+}
+
+pub fn parse_expression_before_as(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedExpression, FireError> {
+    parse_expression_bp(ptokens, 0, false)
+}
+
+fn parse_expression_bp(
+    ptokens: &mut FirePeekablePositionedToken,
+    min_bp: u8,
+    allow_as: bool,
+) -> Result<FirePositionedExpression, FireError> {
+    let mut left = match parse_prefix_expression(ptokens) {
+        Ok(expr) => expr,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing parse_expression".to_string(),
+            )));
+        }
+    };
+
+    loop {
+        let has_operation = match ptokens.peek() {
+            Some(token) => match &token.value {
+                FireToken::Identifier(_) | FireToken::Oper => {
+                    positions_share_line(&left.position, &token.position)
+                }
+                _ => false,
+            },
+            None => false,
+        };
+
+        if has_operation {
+            let operation_bp = 7;
+
+            if operation_bp < min_bp {
+                break;
+            }
+
+            let operation = match parse_infix_operation_expression(ptokens) {
+                Ok(operation) => operation,
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing parse_expression".to_string(),
+                    )));
+                }
+            };
+
+            let right = match parse_expression_bp(ptokens, operation_bp + 1, allow_as) {
+                Ok(expression) => expression,
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing parse_expression".to_string(),
+                    )));
+                }
+            };
+
+            let position = left.position.clone();
+
+            left = FirePositioned {
+                value: FireExpression::OperationCall {
+                    left: Box::new(left),
+                    operation: Box::new(operation),
+                    right: Box::new(right),
+                },
+                position,
+            };
+
+            continue;
+        }
+
+        let operator_token = match ptokens.peek() {
+            Some(token) => (*token).clone(),
+            None => break,
+        };
+
+        let op = match binary_operator_from_token(&operator_token.value) {
+            Some(op) => op,
+            None => break,
+        };
+
+        let is_as = match &op {
+            FireBinaryOperator::As => true,
+            _ => false,
+        };
+
+        if is_as && !allow_as {
+            break;
+        }
+
+        let (left_bp, right_bp) = binary_binding_power(&op);
+
+        if left_bp < min_bp {
+            break;
+        }
+
+        ptokens.next();
+
+        let right = match parse_expression_bp(ptokens, right_bp, allow_as) {
+            Ok(expr) => expr,
+            Err(e) => {
+                return Err(e.push(FireError::SyntaxError(
+                    "failed while parsing parse_expression".to_string(),
+                )));
+            }
+        };
+
+        let pos = left.position.clone();
+
+        left = FirePositioned {
+            value: FireExpression::Binary {
+                left: Box::new(left),
+                operator: op,
+                right: Box::new(right),
+            },
+            position: pos,
+        };
+    }
+
+    Ok(left)
+}
+
+fn parse_prefix_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedExpression, FireError> {
+    let token = match ptokens.peek() {
+        Some(t) => *t,
+        None => {
+            return Err(FireError::SyntaxError("expected expression".to_string()));
+        }
+    };
+
+    match &token.value {
+        FireToken::Minus => {
+            ptokens.next();
+
+            let value = match parse_expression_bp(ptokens, 13, true) {
+                Ok(expr) => expr,
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing parse_expression".to_string(),
+                    )));
+                }
+            };
+
+            Ok(FirePositioned {
+                value: FireExpression::Unary {
+                    operator: FireUnaryOperator::Negate,
+                    value: Box::new(value),
+                },
+                position: token.position.clone(),
+            })
+        }
+
+        FireToken::Exclamation => {
+            ptokens.next();
+
+            let value = match parse_expression_bp(ptokens, 13, true) {
+                Ok(expr) => expr,
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing parse_expression".to_string(),
+                    )));
+                }
+            };
+
+            Ok(FirePositioned {
+                value: FireExpression::Unary {
+                    operator: FireUnaryOperator::Not,
+                    value: Box::new(value),
+                },
+                position: token.position.clone(),
+            })
+        }
+
+        FireToken::Try => {
+            ptokens.next();
+
+            let value = match parse_expression_bp(ptokens, 0, true) {
+                Ok(expression) => expression,
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing parse_expression".to_string(),
+                    )));
+                }
+            };
+
+            let has_else = match ptokens.peek() {
+                Some(next) => match &next.value {
+                    FireToken::Else => true,
+                    _ => false,
+                },
+                None => false,
+            };
+
+            let elsing = if has_else {
+                ptokens.next();
+
+                match parse_expression_bp(ptokens, 0, true) {
+                    Ok(expression) => Some(Box::new(expression)),
+                    Err(e) => {
+                        return Err(e.push(FireError::SyntaxError(
+                            "failed while parsing parse_expression".to_string(),
+                        )));
+                    }
+                }
+            } else {
+                None
+            };
+
+            Ok(FirePositioned {
+                value: FireExpression::Try {
+                    value: Box::new(value),
+                    elsing,
+                },
+                position: token.position.clone(),
+            })
+        }
+
+        _ => parse_postfix_expression(ptokens),
+    }
+}
+
+fn parse_postfix_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedExpression, FireError> {
+    let mut expr = match parse_primary_expression(ptokens) {
+        Ok(expr) => expr,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing parse_expression".to_string(),
+            )));
+        }
+    };
+
+    loop {
+        let token = match ptokens.peek() {
+            Some(t) => *t,
+            None => break,
+        };
+
+        if is_type_value_expression(&expr.value)
+            && !positions_share_line(&expr.position, &token.position)
+        {
+            break;
+        }
+
+        match &token.value {
+            FireToken::LeftParenthesis => {
+                expr = match parse_func_call_expression(ptokens, expr) {
+                    Ok(expression) => expression,
+                    Err(e) => {
+                        return Err(e.push(FireError::SyntaxError(
+                            "failed while parsing parse_expression".to_string(),
+                        )));
+                    }
+                };
+            }
+
+            FireToken::Dot => {
+                expr = match parse_dot_expression(ptokens, expr) {
+                    Ok(expression) => expression,
+                    Err(e) => {
+                        return Err(e.push(FireError::SyntaxError(
+                            "failed while parsing parse_expression".to_string(),
+                        )));
+                    }
+                };
+            }
+
+            FireToken::Colon => {
+                expr = match parse_colon_func_call_expression(ptokens, expr) {
+                    Ok(expression) => expression,
+                    Err(e) => {
+                        return Err(e.push(FireError::SyntaxError(
+                            "failed while parsing parse_expression".to_string(),
+                        )));
+                    }
+                };
+            }
+
+            FireToken::LeftBracket => {
+                expr = match parse_index_expression(ptokens, expr) {
+                    Ok(expression) => expression,
+                    Err(e) => {
+                        return Err(e.push(FireError::SyntaxError(
+                            "failed while parsing parse_expression".to_string(),
+                        )));
+                    }
+                };
+            }
+
+            _ => break,
+        }
+    }
+
+    Ok(expr)
+}
+
+fn parse_primary_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedExpression, FireError> {
+    let is_function_literal = match ptokens.peek() {
+        Some(token) => match &token.value {
+            FireToken::Func => match token_after_current(ptokens) {
+                Some(token) => match &token.value {
+                    FireToken::LeftParenthesis => true,
+                    _ => false,
+                },
+                None => false,
+            },
+            _ => false,
+        },
+        None => false,
+    };
+
+    if is_function_literal {
+        return parse_function_literal(ptokens);
+    }
+
+    let primary_token = match ptokens.peek() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::SyntaxError("expected expression".to_string()));
+        }
+    };
+
+    match &primary_token.value {
+        FireToken::Type => {
+            let is_literal = match token_after_current(ptokens) {
+                Some(token) => match &token.value {
+                    FireToken::Colon | FireToken::LeftCurlyBrace => true,
+                    _ => false,
+                },
+                None => false,
+            };
+
+            if is_literal {
+                return parse_type_literal(ptokens);
+            }
+
+            return parse_type_value_expression(ptokens);
+        }
+        FireToken::Mod => {
+            let is_literal = match token_after_current(ptokens) {
+                Some(token) => match &token.value {
+                    FireToken::LeftCurlyBrace => true,
+                    _ => false,
+                },
+                None => false,
+            };
+
+            if is_literal {
+                return parse_module_literal(ptokens);
+            }
+        }
+        FireToken::LeftBracket => return parse_vector_literal(ptokens),
+        FireToken::LeftCurlyBrace => return parse_object_literal(ptokens),
+        FireToken::Oper => {
+            let is_literal = match token_after_current(ptokens) {
+                Some(token) => match &token.value {
+                    FireToken::LeftParenthesis => true,
+                    _ => false,
+                },
+                None => false,
+            };
+
+            if is_literal {
+                return parse_operation_literal(ptokens);
+            }
+        }
+        _ => {}
+    }
+
+    if let Some(expression) = parse_bare_type_value_expression(ptokens) {
+        return Ok(expression);
+    }
+
+    let token = match ptokens.next() {
+        Some(t) => t,
+        None => {
+            return Err(FireError::SyntaxError("expected expression".to_string()));
+        }
+    };
+
+    match &token.value {
+        FireToken::Nil => literal_expr(FireLiteral::Nil, token.position.clone()),
+
+        FireToken::IntLiteral(v) => literal_expr(FireLiteral::Int(*v), token.position.clone()),
+        FireToken::UintLiteral(v) => literal_expr(FireLiteral::Uint(*v), token.position.clone()),
+        FireToken::ByteLiteral(v) => literal_expr(FireLiteral::Byte(*v), token.position.clone()),
+
+        FireToken::Float32Literal(v) => {
+            literal_expr(FireLiteral::Float32(*v), token.position.clone())
+        }
+        FireToken::Float64Literal(v) => {
+            literal_expr(FireLiteral::Float64(*v), token.position.clone())
+        }
+
+        FireToken::True => literal_expr(FireLiteral::Bool(true), token.position.clone()),
+        FireToken::False => literal_expr(FireLiteral::Bool(false), token.position.clone()),
+
+        FireToken::StringLiteral(s) => {
+            literal_expr(FireLiteral::String(s.clone()), token.position.clone())
+        }
+
+        // TODO: Custom type names and value names share the Identifier token. Enforce the
+        // `type Name` rule for custom types during name resolution, where the binding kind is
+        // known; the parser cannot reject a bare custom type without rejecting normal values.
+        FireToken::Identifier(s) => Ok(FirePositioned {
+            value: FireExpression::Identifier(FirePositioned {
+                value: s.clone(),
+                position: token.position.clone(),
+            }),
+            position: token.position.clone(),
+        }),
+
+        FireToken::LeftParenthesis => {
+            let expr = match parse_expression(ptokens) {
+                Ok(expr) => expr,
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing parse_expression".to_string(),
+                    )));
+                }
+            };
+
+            let close = match ptokens.next() {
+                Some(t) => t,
+                None => {
+                    return Err(FireError::new_positioned_message(
+                        "expected ')'".to_string(),
+                        token.position.clone(),
+                    ));
+                }
+            };
+
+            match &close.value {
+                FireToken::RightParenthesis => Ok(expr),
+                _ => Err(FireError::new_positioned_message(
+                    "expected ')'".to_string(),
+                    close.position.clone(),
+                )),
+            }
+        }
+
+        _ => Err(FireError::new_positioned_message(
+            "expected expression".to_string(),
+            token.position.clone(),
+        )),
+    }
+}
+
+fn parse_bare_type_value_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Option<FirePositionedExpression> {
+    let token = match ptokens.peek() {
+        Some(token) => (*token).clone(),
+        None => return None,
+    };
+
+    let type_expression = match &token.value {
+        FireToken::Int => FireTypeExpression::Int,
+        FireToken::Uint => FireTypeExpression::Uint,
+        FireToken::Float32 => FireTypeExpression::Float32,
+        FireToken::Float64 => FireTypeExpression::Float64,
+        FireToken::Byte => FireTypeExpression::Byte,
+        FireToken::Bool => FireTypeExpression::Bool,
+        FireToken::String => FireTypeExpression::String,
+        FireToken::Any => FireTypeExpression::Any,
+        FireToken::Mod => FireTypeExpression::Module,
+        FireToken::Func => FireTypeExpression::Function,
+        FireToken::Oper => FireTypeExpression::Operation,
+        FireToken::Thread => FireTypeExpression::Thread,
+        _ => return None,
+    };
+
+    ptokens.next();
+
+    Some(FirePositioned {
+        value: FireExpression::Type(FirePositioned {
+            value: type_expression,
+            position: token.position.clone(),
+        }),
+        position: token.position.clone(),
+    })
+}
+
+fn parse_type_value_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedExpression, FireError> {
+    let type_token = match ptokens.next() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::SyntaxError("expected 'type'".to_string()));
+        }
+    };
+
+    match &type_token.value {
+        FireToken::Type => {}
+        _ => {
+            return Err(FireError::new_positioned_message(
+                "expected 'type'".to_string(),
+                type_token.position.clone(),
+            ));
+        }
+    }
+
+    let type_expression = match parse_type_expression(ptokens) {
+        Ok(type_expression) => type_expression,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing type value expression".to_string(),
+            )));
+        }
+    };
+
+    Ok(FirePositioned {
+        value: FireExpression::Type(type_expression),
+        position: type_token.position.clone(),
+    })
+}
+
+pub fn literal_expr(
+    literal: FireLiteral,
+    position: FirePosition,
+) -> Result<FirePositionedExpression, FireError> {
+    Ok(FirePositioned {
+        value: FireExpression::Literal(FirePositioned {
+            value: literal,
+            position: position.clone(),
+        }),
+        position,
+    })
+}
+
+fn binary_operator_from_token(token: &FireToken) -> Option<FireBinaryOperator> {
+    match token {
+        FireToken::Plus => Some(FireBinaryOperator::Add),
+        FireToken::Minus => Some(FireBinaryOperator::Subtract),
+        FireToken::Asterisk => Some(FireBinaryOperator::Multiply),
+        FireToken::Slash => Some(FireBinaryOperator::Divide),
+        FireToken::DoubleAsterisk => Some(FireBinaryOperator::Power),
+        FireToken::Percent => Some(FireBinaryOperator::Remainder),
+
+        FireToken::DoubleDot => Some(FireBinaryOperator::Concat),
+
+        FireToken::Ampersand => Some(FireBinaryOperator::NonShortCircuitAnd),
+        FireToken::DoubleAmpersand => Some(FireBinaryOperator::ShortCircuitAnd),
+        FireToken::Pipe => Some(FireBinaryOperator::NonShortCircuitOr),
+        FireToken::DoublePipe => Some(FireBinaryOperator::ShortCircuitOr),
+
+        FireToken::DoubleEquals => Some(FireBinaryOperator::Equals),
+        FireToken::ExclamationEquals => Some(FireBinaryOperator::NotEquals),
+        FireToken::GreaterThan => Some(FireBinaryOperator::GreaterThan),
+        FireToken::GreaterThanEquals => Some(FireBinaryOperator::GreaterEqualsThan),
+        FireToken::LessThan => Some(FireBinaryOperator::LessThan),
+        FireToken::LessThanEquals => Some(FireBinaryOperator::LessEqualsThan),
+
+        FireToken::As => Some(FireBinaryOperator::As),
+
+        _ => None,
+    }
+}
+
+fn binary_binding_power(op: &FireBinaryOperator) -> (u8, u8) {
+    match op {
+        FireBinaryOperator::ShortCircuitOr | FireBinaryOperator::NonShortCircuitOr => (2, 3),
+        FireBinaryOperator::ShortCircuitAnd | FireBinaryOperator::NonShortCircuitAnd => (4, 5),
+
+        FireBinaryOperator::Equals
+        | FireBinaryOperator::NotEquals
+        | FireBinaryOperator::GreaterThan
+        | FireBinaryOperator::GreaterEqualsThan
+        | FireBinaryOperator::LessThan
+        | FireBinaryOperator::LessEqualsThan => (6, 7),
+
+        FireBinaryOperator::Concat => (8, 8),
+
+        FireBinaryOperator::Add | FireBinaryOperator::Subtract => (9, 10),
+
+        FireBinaryOperator::Multiply
+        | FireBinaryOperator::Divide
+        | FireBinaryOperator::Remainder => (11, 12),
+
+        FireBinaryOperator::Power => (14, 13),
+
+        FireBinaryOperator::As => (15, 16),
+    }
+}
+
+fn parse_func_call_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+    function: FirePositionedExpression,
+) -> Result<FirePositionedExpression, FireError> {
+    let position = function.position.clone();
+    let args = match parse_function_params(ptokens) {
+        Ok(args) => args,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing parse_expression".to_string(),
+            )));
+        }
+    };
+
+    Ok(FirePositioned {
+        value: FireExpression::FuncCall(FireFuncCallExpression {
+            function: Box::new(function),
+            args,
+        }),
+        position,
+    })
+}
+
+fn parse_dot_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+    object: FirePositionedExpression,
+) -> Result<FirePositionedExpression, FireError> {
+    let dot_token = match ptokens.next() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::SyntaxError("expected '.'".to_string()));
+        }
+    };
+
+    let name = match crate::parser::parser_utils::expect_identifier(
+        ptokens,
+        "expected attribute name".to_string(),
+        dot_token.position.clone(),
+    ) {
+        Ok(name) => name,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing parse_expression".to_string(),
+            )));
+        }
+    };
+
+    let position = object.position.clone();
+    let has_call = match ptokens.peek() {
+        Some(token) => match &token.value {
+            FireToken::LeftParenthesis => true,
+            _ => false,
+        },
+        None => false,
+    };
+
+    if has_call {
+        let args = match parse_function_params(ptokens) {
+            Ok(args) => args,
+            Err(e) => {
+                return Err(e.push(FireError::SyntaxError(
+                    "failed while parsing parse_expression".to_string(),
+                )));
+            }
+        };
+
+        Ok(FirePositioned {
+            value: FireExpression::MethodCall(FireMethodCallExpression {
+                object: Box::new(object),
+                method: name,
+                args,
+            }),
+            position,
+        })
+    } else {
+        Ok(FirePositioned {
+            value: FireExpression::AttributeAccess(FireAttributeAccessExpression {
+                object: Box::new(object),
+                name,
+            }),
+            position,
+        })
+    }
+}
+
+fn parse_colon_func_call_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+    module: FirePositionedExpression,
+) -> Result<FirePositionedExpression, FireError> {
+    let colon_token = match ptokens.next() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::SyntaxError("expected ':'".to_string()));
+        }
+    };
+
+    let is_object = match ptokens.peek() {
+        Some(token) => match &token.value {
+            FireToken::LeftCurlyBrace | FireToken::LessThan => true,
+            _ => false,
+        },
+        None => false,
+    };
+
+    if is_object {
+        let open_token = match ptokens.next() {
+            Some(token) => token,
+            None => {
+                return Err(FireError::new_positioned_message(
+                    "expected '{'".to_string(),
+                    colon_token.position.clone(),
+                ));
+            }
+        };
+
+        let fields = match parse_object_fields(ptokens, open_token.position.clone()) {
+            Ok(fields) => fields,
+            Err(e) => {
+                return Err(e.push(FireError::SyntaxError(
+                    "failed while parsing parse_expression".to_string(),
+                )));
+            }
+        };
+
+        let position = module.position.clone();
+
+        return Ok(FirePositioned {
+            value: FireExpression::ObjectConstruction(FireObjectConstructionExpression {
+                object_type: Box::new(module),
+                fields,
+            }),
+            position,
+        });
+    }
+
+    let name = match crate::parser::parser_utils::expect_identifier(
+        ptokens,
+        "expected module function name".to_string(),
+        colon_token.position.clone(),
+    ) {
+        Ok(name) => name,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing parse_expression".to_string(),
+            )));
+        }
+    };
+
+    let position = module.position.clone();
+    let member = FirePositioned {
+        value: FireExpression::MemberAccess(FireMemberAccessExpression {
+            object: Box::new(module),
+            name,
+        }),
+        position: position.clone(),
+    };
+
+    let has_call = match ptokens.peek() {
+        Some(token) => match &token.value {
+            FireToken::LeftParenthesis => true,
+            _ => false,
+        },
+        None => false,
+    };
+
+    if !has_call {
+        return Ok(member);
+    }
+
+    let args = match parse_function_params(ptokens) {
+        Ok(args) => args,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing parse_expression".to_string(),
+            )));
+        }
+    };
+
+    Ok(FirePositioned {
+        value: FireExpression::FuncCall(FireFuncCallExpression {
+            function: Box::new(member),
+            args,
+        }),
+        position,
+    })
+}
+
+fn parse_index_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+    object: FirePositionedExpression,
+) -> Result<FirePositionedExpression, FireError> {
+    let open_token = match ptokens.next() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::SyntaxError("expected '['".to_string()));
+        }
+    };
+
+    let index = match parse_expression(ptokens) {
+        Ok(expression) => expression,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing parse_expression".to_string(),
+            )));
+        }
+    };
+
+    let close_token = match ptokens.next() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::new_positioned_message(
+                "expected ']'".to_string(),
+                open_token.position.clone(),
+            ));
+        }
+    };
+
+    match &close_token.value {
+        FireToken::RightBracket => {}
+        _ => {
+            return Err(FireError::new_positioned_message(
+                "expected ']'".to_string(),
+                close_token.position.clone(),
+            ));
+        }
+    }
+
+    let position = object.position.clone();
+
+    Ok(FirePositioned {
+        value: FireExpression::Index(FireIndexExpression {
+            object: Box::new(object),
+            index: Box::new(index),
+        }),
+        position,
+    })
+}
+
+fn parse_infix_operation_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedExpression, FireError> {
+    let is_literal = match ptokens.peek() {
+        Some(token) => match &token.value {
+            FireToken::Oper => true,
+            _ => false,
+        },
+        None => false,
+    };
+
+    if is_literal {
+        return parse_operation_literal(ptokens);
+    }
+
+    let first_token = match ptokens.next() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::SyntaxError(
+                "expected operation name".to_string(),
+            ));
+        }
+    };
+
+    let name = match &first_token.value {
+        FireToken::Identifier(name) => FirePositioned {
+            value: name.clone(),
+            position: first_token.position.clone(),
+        },
+        _ => {
+            return Err(FireError::new_positioned_message(
+                "expected operation name".to_string(),
+                first_token.position.clone(),
+            ));
+        }
+    };
+
+    let mut operation = FirePositioned {
+        value: FireExpression::Identifier(name),
+        position: first_token.position.clone(),
+    };
+
+    loop {
+        let has_colon = match ptokens.peek() {
+            Some(token) => match &token.value {
+                FireToken::Colon => true,
+                _ => false,
+            },
+            None => false,
+        };
+
+        if !has_colon {
+            break;
+        }
+
+        ptokens.next();
+
+        let part = match crate::parser::parser_utils::expect_identifier(
+            ptokens,
+            "expected operation name after ':'".to_string(),
+            first_token.position.clone(),
+        ) {
+            Ok(part) => part,
+            Err(e) => {
+                return Err(e.push(FireError::SyntaxError(
+                    "failed while parsing parse_expression".to_string(),
+                )));
+            }
+        };
+
+        let position = operation.position.clone();
+
+        operation = FirePositioned {
+            value: FireExpression::MemberAccess(FireMemberAccessExpression {
+                object: Box::new(operation),
+                name: part,
+            }),
+            position,
+        };
+    }
+
+    Ok(operation)
+}
+
+fn is_type_value_expression(expression: &FireExpression) -> bool {
+    match expression {
+        FireExpression::Type(_) => true,
+        FireExpression::Literal(literal) => match &literal.value {
+            FireLiteral::Type(_) => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn positions_share_line(left: &FirePosition, right: &FirePosition) -> bool {
+    left.line == right.line
+}
+
+fn token_after_current<'a>(
+    ptokens: &FirePeekablePositionedToken<'a>,
+) -> Option<&'a FirePositionedToken> {
+    let mut lookahead = ptokens.clone();
+
+    match lookahead.next() {
+        Some(_) => {}
+        None => return None,
+    }
+
+    match lookahead.next() {
+        Some(token) => Some(token),
+        None => None,
+    }
+}

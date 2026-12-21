@@ -1,0 +1,531 @@
+use crate::core::*;
+pub use crate::generator::generate::*;
+
+use crate::parser::*;
+
+pub fn generate_expression(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    expression: &FirePositionedExpression,
+) -> Result<(), FireError> {
+    match &expression.value {
+        FireExpression::Literal(literal) => generate_literal(env, context, literal),
+        FireExpression::Identifier(identifier) => generate_identifier(env, context, identifier),
+        FireExpression::Unary { operator, value } => {
+            match generate_expression(env, context, value) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating generate_expression".to_string(),
+                    )));
+                }
+            }
+
+            match operator {
+                FireUnaryOperator::Negate => {
+                    context.push_positioned_instruction(
+                        FireInstruction::Negate,
+                        expression.position.clone(),
+                    );
+                }
+                FireUnaryOperator::Not => {
+                    context.push_positioned_instruction(
+                        FireInstruction::Not,
+                        expression.position.clone(),
+                    );
+                }
+            }
+
+            Ok(())
+        }
+        FireExpression::Binary {
+            left,
+            operator,
+            right,
+        } => {
+            match generate_expression(env, context, left) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating generate_expression".to_string(),
+                    )));
+                }
+            }
+
+            match operator {
+                FireBinaryOperator::ShortCircuitAnd | FireBinaryOperator::ShortCircuitOr => {
+                    context.push_positioned_instruction(
+                        FireInstruction::Duplicate,
+                        expression.position.clone(),
+                    );
+                    let jump_index = context.bytecode.len();
+                    context.push_positioned_instruction(
+                        match operator {
+                            FireBinaryOperator::ShortCircuitAnd => {
+                                FireInstruction::JumpIfFalse(usize::MAX)
+                            }
+                            FireBinaryOperator::ShortCircuitOr => {
+                                FireInstruction::JumpIfTrue(usize::MAX)
+                            }
+                            _ => unreachable!(),
+                        },
+                        expression.position.clone(),
+                    );
+                    context.push_positioned_instruction(
+                        FireInstruction::Pop,
+                        expression.position.clone(),
+                    );
+
+                    match generate_expression(env, context, right) {
+                        Ok(()) => {}
+                        Err(e) => {
+                            return Err(e.push(FireError::InvalidState(
+                                "failed while generating generate_expression".to_string(),
+                            )));
+                        }
+                    };
+
+                    let target = context.bytecode.len();
+                    context.patch_jump(jump_index, target);
+                }
+                _ => {
+                    match generate_expression(env, context, right) {
+                        Ok(()) => {}
+                        Err(e) => {
+                            return Err(e.push(FireError::InvalidState(
+                                "failed while generating generate_expression".to_string(),
+                            )));
+                        }
+                    };
+                    generate_binary_operator(context, operator, expression.position.clone());
+                }
+            }
+
+            Ok(())
+        }
+        FireExpression::Type(type_expression) => {
+            generate_type_expression(env, context, type_expression)
+        }
+        FireExpression::FuncCall(call) => {
+            generate_function_call(env, context, call, expression.position.clone())
+        }
+        FireExpression::MethodCall(call) => {
+            generate_method_call(env, context, call, expression.position.clone())
+        }
+        FireExpression::AttributeAccess(attribute) => {
+            match generate_expression(env, context, &attribute.object) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating generate_expression".to_string(),
+                    )));
+                }
+            };
+            let name = env.ensure_pooled_name_ptr(attribute.name.value.clone());
+            context.push_positioned_instruction(
+                FireInstruction::GetAttribute(name),
+                expression.position.clone(),
+            );
+            Ok(())
+        }
+        FireExpression::MemberAccess(member) => {
+            match generate_expression(env, context, &member.object) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating generate_expression".to_string(),
+                    )));
+                }
+            };
+            let name = env.ensure_pooled_name_ptr(member.name.value.clone());
+            context.push_positioned_instruction(
+                FireInstruction::GetMember(name),
+                expression.position.clone(),
+            );
+            Ok(())
+        }
+        FireExpression::Index(index) => {
+            generate_index_expression(env, context, index, expression.position.clone())
+        }
+        FireExpression::ObjectConstruction(construction) => {
+            generate_object_construction(env, context, construction, expression.position.clone())
+        }
+        FireExpression::OperationCall {
+            left,
+            operation,
+            right,
+        } => generate_operation_call(
+            env,
+            context,
+            left,
+            operation,
+            right,
+            expression.position.clone(),
+        ),
+        FireExpression::Try { value, elsing } => generate_try_expression(
+            env,
+            context,
+            value,
+            elsing.as_deref(),
+            expression.position.clone(),
+        ),
+    }
+}
+
+pub fn generate_method_call(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    call: &FireMethodCallExpression,
+    pos: FirePosition,
+) -> Result<(), FireError> {
+    let object_local = generate_reserved_temporary_local(env, context, pos.clone());
+
+    match generate_expression(env, context, &call.object) {
+        Ok(()) => {}
+
+        Err(e) => {
+            return Err(e.push(FireError::InvalidState(
+                "failed while generating method call object".to_string(),
+            )));
+        }
+    }
+
+    context.push_positioned_instruction(FireInstruction::StoreLocal(object_local), pos.clone());
+
+    let method = env.ensure_pooled_name_ptr(call.method.value.clone());
+
+    context.push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
+    context.push_positioned_instruction(FireInstruction::GetAttribute(method), pos.clone());
+    context.push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
+
+    for arg in &call.args {
+        match generate_expression(env, context, &arg.value.expression) {
+            Ok(()) => {}
+
+            Err(e) => {
+                return Err(e.push(FireError::InvalidState(
+                    "failed while generating method call arg".to_string(),
+                )));
+            }
+        }
+    }
+
+    context.push_positioned_instruction(FireInstruction::FunctionCall(call.args.len() + 1), pos);
+
+    Ok(())
+}
+
+pub fn generate_object_construction(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    construction: &FireObjectConstructionExpression,
+    pos: FirePosition,
+) -> Result<(), FireError> {
+    match generate_expression(env, context, &construction.object_type) {
+        Ok(()) => {}
+        Err(e) => {
+            return Err(e.push(FireError::InvalidState(
+                "failed while generating generate_expression".to_string(),
+            )));
+        }
+    }
+
+    context.push_positioned_instruction(FireInstruction::CreateTypedObject, pos.clone());
+
+    for field in &construction.fields {
+        context
+            .push_positioned_instruction(FireInstruction::Duplicate, field.name.position.clone());
+
+        let name = env.ensure_pooled_name_ptr(field.name.value.clone());
+
+        match generate_expression(env, context, &field.value) {
+            Ok(()) => {}
+            Err(e) => {
+                return Err(e.push(FireError::InvalidState(
+                    "failed while generating generate_expression".to_string(),
+                )));
+            }
+        }
+
+        context.push_positioned_instruction(
+            FireInstruction::SetAttribute(name),
+            field.name.position.clone(),
+        );
+    }
+
+    Ok(())
+}
+
+pub fn generate_try_expression(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    value: &FirePositionedExpression,
+    elsing: Option<&FirePositionedExpression>,
+    pos: FirePosition,
+) -> Result<(), FireError> {
+    match &value.value {
+        FireExpression::FuncCall(call) => {
+            match generate_expression(env, context, &call.function) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating try function call".to_string(),
+                    )));
+                }
+            }
+
+            let variadic_index = match generate_function_call_args(env, context, &call.args) {
+                Ok(value) => value,
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating try function call args".to_string(),
+                    )));
+                }
+            };
+
+            match variadic_index {
+                Some(index) => {
+                    context.push_positioned_instruction(
+                        FireInstruction::TryFunctionCallSpread(index),
+                        pos.clone(),
+                    );
+                }
+
+                None => {
+                    context.push_positioned_instruction(
+                        FireInstruction::TryFunctionCall(call.args.len()),
+                        pos.clone(),
+                    );
+                }
+            }
+        }
+
+        FireExpression::MethodCall(call) => {
+            let object_local = generate_reserved_temporary_local(env, context, pos.clone());
+
+            match generate_expression(env, context, &call.object) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating try method call object".to_string(),
+                    )));
+                }
+            }
+
+            context.push_positioned_instruction(
+                FireInstruction::StoreLocal(object_local),
+                pos.clone(),
+            );
+
+            let method = env.ensure_pooled_name_ptr(call.method.value.clone());
+
+            context
+                .push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
+            context.push_positioned_instruction(FireInstruction::GetAttribute(method), pos.clone());
+            context
+                .push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
+
+            let variadic_index = match generate_function_call_args(env, context, &call.args) {
+                Ok(value) => value,
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating try method call args".to_string(),
+                    )));
+                }
+            };
+
+            match variadic_index {
+                Some(index) => {
+                    context.push_positioned_instruction(
+                        FireInstruction::TryFunctionCallSpread(index + 1),
+                        pos.clone(),
+                    );
+                }
+
+                None => {
+                    context.push_positioned_instruction(
+                        FireInstruction::TryFunctionCall(call.args.len() + 1),
+                        pos.clone(),
+                    );
+                }
+            }
+        }
+
+        FireExpression::OperationCall {
+            left,
+            operation,
+            right,
+        } => {
+            match generate_expression(env, context, operation) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating try operation call operation".to_string(),
+                    )));
+                }
+            }
+
+            match generate_expression(env, context, left) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating try operation call left".to_string(),
+                    )));
+                }
+            }
+
+            match generate_expression(env, context, right) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating try operation call right".to_string(),
+                    )));
+                }
+            }
+
+            context.push_positioned_instruction(FireInstruction::TryOperationCall, pos.clone());
+        }
+
+        _ => {
+            return Err(FireError::new_positioned_message(
+                "expected function, method or operation call after try".to_string(),
+                value.position.clone(),
+            ));
+        }
+    }
+
+    let success_jump = context.bytecode.len();
+
+    context.push_positioned_instruction(FireInstruction::JumpIfTrue(usize::MAX), pos.clone());
+    context.push_positioned_instruction(FireInstruction::Pop, pos.clone());
+
+    match elsing {
+        Some(elsing) => match generate_expression(env, context, elsing) {
+            Ok(()) => {}
+            Err(e) => {
+                return Err(e.push(FireError::InvalidState(
+                    "failed while generating try else expression".to_string(),
+                )));
+            }
+        },
+
+        None => {
+            context.push_const_and_const_instruction(env, FireValue::Cell(FireCell::Nil), pos);
+        }
+    }
+
+    let end = context.bytecode.len();
+    context.patch_jump(success_jump, end);
+
+    Ok(())
+}
+
+pub fn generate_index_expression(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    index: &FireIndexExpression,
+    pos: FirePosition,
+) -> Result<(), FireError> {
+    match generate_expression(env, context, &index.object) {
+        Ok(()) => {}
+        Err(e) => {
+            return Err(e.push(FireError::InvalidState(
+                "failed while generating generate_expression".to_string(),
+            )));
+        }
+    }
+
+    match generate_expression(env, context, &index.index) {
+        Ok(()) => {}
+        Err(e) => {
+            return Err(e.push(FireError::InvalidState(
+                "failed while generating generate_expression".to_string(),
+            )));
+        }
+    }
+
+    context.push_positioned_instruction(FireInstruction::GetIndex, pos);
+    Ok(())
+}
+
+pub fn generate_type_expression(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    type_expression: &FirePositionedTypeExpression,
+) -> Result<(), FireError> {
+    match &type_expression.value {
+        FireTypeExpression::Custom(expression) => generate_expression(env, context, expression),
+
+        FireTypeExpression::Vector(inner) => {
+            let inner_type = match static_type_from_expression(inner) {
+                Some(inner_type) => inner_type,
+                None => {
+                    return Err(FireError::new_positioned_message(
+                        "expected static vector inner type".to_string(),
+                        inner.position.clone(),
+                    ));
+                }
+            };
+
+            context.push_const_and_const_instruction(
+                env,
+                FireValue::Box(FireBox::Type(FireType::Vector(Box::new(inner_type)))),
+                type_expression.position.clone(),
+            );
+
+            Ok(())
+        }
+
+        FireTypeExpression::TypeLiteral(literal) => {
+            generate_type_literal(env, context, literal, type_expression.position.clone())
+        }
+
+        _ => {
+            let typ = match static_type_from_expression(type_expression) {
+                Some(typ) => typ,
+                None => {
+                    return Err(FireError::new_positioned_message(
+                        "expected type value".to_string(),
+                        type_expression.position.clone(),
+                    ));
+                }
+            };
+
+            context.push_const_and_const_instruction(
+                env,
+                FireValue::Box(FireBox::Type(typ)),
+                type_expression.position.clone(),
+            );
+
+            Ok(())
+        }
+    }
+}
+
+pub fn static_type_from_expression(
+    type_expression: &FirePositionedTypeExpression,
+) -> Option<FireType> {
+    match &type_expression.value {
+        FireTypeExpression::Nil => Some(FireType::Nil),
+        FireTypeExpression::Int => Some(FireType::Int),
+        FireTypeExpression::Uint => Some(FireType::Uint),
+        FireTypeExpression::Float32 => Some(FireType::Float32),
+        FireTypeExpression::Float64 => Some(FireType::Float64),
+        FireTypeExpression::Byte => Some(FireType::Byte),
+        FireTypeExpression::Bool => Some(FireType::Bool),
+        FireTypeExpression::String => Some(FireType::String),
+        FireTypeExpression::Object => Some(FireType::Object),
+        FireTypeExpression::Type => Some(FireType::Type),
+        FireTypeExpression::Module => Some(FireType::Module),
+        FireTypeExpression::Function => Some(FireType::Function),
+        FireTypeExpression::Operation => Some(FireType::Operator),
+        FireTypeExpression::Thread => Some(FireType::Thread),
+        FireTypeExpression::Any => Some(FireType::Any),
+        FireTypeExpression::Vector(inner) => match static_type_from_expression(inner) {
+            Some(inner_type) => Some(FireType::Vector(Box::new(inner_type))),
+            None => None,
+        },
+        FireTypeExpression::TypeLiteral(_) => Some(FireType::Type),
+        FireTypeExpression::Custom(_) => None,
+    }
+}
