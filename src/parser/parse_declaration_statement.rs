@@ -113,7 +113,11 @@ pub fn parse_variable_declaration_statement(
     }
 
     let positioned_declaration = FirePositioned {
-        value: FireVariablesDeclaration { names, values },
+        value: FireVariablesDeclaration {
+            names,
+            values,
+            from_as: false,
+        },
         position: var_token.position.clone(),
     };
 
@@ -335,7 +339,11 @@ fn parse_const_variable_declaration(
 
     Ok(FirePositioned {
         position,
-        value: FireVariablesDeclaration { names, values },
+        value: FireVariablesDeclaration {
+            names,
+            values,
+            from_as: false,
+        },
     })
 }
 

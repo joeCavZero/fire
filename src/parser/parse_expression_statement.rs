@@ -210,6 +210,7 @@ fn parse_as_declaration(
         value: FireVariablesDeclaration {
             names,
             values: vec![value],
+            from_as: true,
         },
         position: as_token.position.clone(),
     });

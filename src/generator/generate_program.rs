@@ -83,7 +83,17 @@ fn allocate_program_globals(
     context: &mut FireGeneratorContext,
 ) -> Result<(), FireError> {
     for declaration in declarations {
+        let is_type = match declaration {
+            FireBinded::Mutable(FireDeclaration::Type(_))
+            | FireBinded::Immutable(FireDeclaration::Type(_)) => true,
+            _ => false,
+        };
+
         for name in declaration_names(declaration) {
+            if is_type {
+                context.mark_global_type(name.clone());
+            }
+
             let name_ptr = env.ensure_pooled_name_ptr(name);
 
             let heap_ptr = env.create_heap_value(FireValue::Cell(FireCell::Nil));

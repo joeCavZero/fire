@@ -108,9 +108,16 @@ The target is always a **type expression**, written in a single form:
 converts to the type `type`. Calls and arbitrary values are not targets
 (`x as get_type()` is an error).
 
-Note: `p as Point;` on its own is the declaration form (it declares `Point`),
-because it is exactly `expr as name;`. To convert, use the result in an
-expression: `var q = p as Point;`.
+Note: `p as Point;` on its own is the declaration form, because it is exactly
+`expr as name;`. When `Point` is a type visible in scope (declared with
+`type`, in this or an outer scope, or globally), the statement is an error
+instead of a declaration that hides the type. To convert, use the result in an
+expression: `var q = p as Point;`. To shadow the type on purpose, write
+`var Point = p;`; once `Point` is a variable, `p as Point;` declares again.
+
+`as` binds looser than unary `-` and `!` but tighter than the binary
+operators: `-1 as uint` is `(-1) as uint` (an error, since `-1` is not a
+uint), `a * b as T` is `a * (b as T)`, and `-a ** 2` is still `-(a ** 2)`.
 
 ## Declarations create new bindings
 

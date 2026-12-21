@@ -225,7 +225,7 @@ fn parse_prefix_expression(
         FireToken::Minus => {
             ptokens.next();
 
-            let value = match parse_expression_bp(ptokens, 13, statement_level) {
+            let value = match parse_expression_bp(ptokens, UNARY_OPERAND_BP, statement_level) {
                 Ok(expr) => expr,
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(
@@ -246,7 +246,7 @@ fn parse_prefix_expression(
         FireToken::Exclamation => {
             ptokens.next();
 
-            let value = match parse_expression_bp(ptokens, 13, statement_level) {
+            let value = match parse_expression_bp(ptokens, UNARY_OPERAND_BP, statement_level) {
                 Ok(expr) => expr,
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(
@@ -267,7 +267,7 @@ fn parse_prefix_expression(
         FireToken::Try => {
             ptokens.next();
 
-            let value = match parse_expression_bp(ptokens, 0, statement_level) {
+            let value = match parse_try_call(ptokens, token) {
                 Ok(expression) => expression,
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(
@@ -284,10 +284,12 @@ fn parse_prefix_expression(
                 None => false,
             };
 
+            // The fallback is a unary expression: `try f() else 0 == 0` is
+            // `(try f() else 0) == 0`. Use parentheses for anything larger.
             let elsing = if has_else {
                 ptokens.next();
 
-                match parse_expression_bp(ptokens, 0, statement_level) {
+                match parse_prefix_expression(ptokens, false) {
                     Ok(expression) => Some(Box::new(expression)),
                     Err(e) => {
                         return Err(e.push(FireError::SyntaxError(
@@ -309,6 +311,77 @@ fn parse_prefix_expression(
         }
 
         _ => parse_postfix_expression(ptokens),
+    }
+}
+
+const TRY_CALL_MESSAGE: &str =
+    "'try' must be followed by a call: 'try f()', 'try obj.method()' or 'try a op b'";
+
+/// Parses what follows `try`: a postfix expression that ends in a function or
+/// method call, or an infix operation call whose operands are postfix
+/// expressions (`try a op b`). Nothing else is accepted, so `try f() == 1` is
+/// `(try f()) == 1`.
+fn parse_try_call(
+    ptokens: &mut FirePeekablePositionedToken,
+    try_token: &FirePositionedToken,
+) -> Result<FirePositionedExpression, FireError> {
+    let value_position = match ptokens.peek() {
+        Some(token) => token.position.clone(),
+        None => {
+            return Err(FireError::new_positioned_message(
+                format!("{}, found the end of the source", TRY_CALL_MESSAGE),
+                try_token.position.clone(),
+            ));
+        }
+    };
+
+    let value = match parse_postfix_expression(ptokens) {
+        Ok(value) => value,
+        Err(e) => {
+            return Err(e.push(FireError::new_positioned_message(
+                TRY_CALL_MESSAGE.to_string(),
+                value_position,
+            )));
+        }
+    };
+
+    let operation_token = match ptokens.peek() {
+        Some(token) => match &token.value {
+            FireToken::Identifier(_) | FireToken::Oper => Some((*token).clone()),
+            _ => None,
+        },
+        None => None,
+    };
+
+    if let Some(operation_token) = operation_token {
+        let operation = match parse_infix_operation_expression(ptokens) {
+            Ok(operation) => operation,
+            Err(e) => return Err(e.push(infix_operation_hint(&operation_token))),
+        };
+
+        let right = match parse_postfix_expression(ptokens) {
+            Ok(right) => right,
+            Err(e) => return Err(e.push(infix_operation_hint(&operation_token))),
+        };
+
+        let position = value.position.clone();
+
+        return Ok(FirePositioned {
+            value: FireExpression::OperationCall {
+                left: Box::new(value),
+                operation: Box::new(operation),
+                right: Box::new(right),
+            },
+            position,
+        });
+    }
+
+    match &value.value {
+        FireExpression::FuncCall { .. } | FireExpression::MethodCall { .. } => Ok(value),
+        _ => Err(FireError::new_positioned_message(
+            TRY_CALL_MESSAGE.to_string(),
+            value.position.clone(),
+        )),
     }
 }
 
@@ -643,7 +716,7 @@ pub fn literal_expr(
     })
 }
 
-fn binary_operator_from_token(token: &FireToken) -> Option<FireBinaryOperator> {
+pub fn binary_operator_from_token(token: &FireToken) -> Option<FireBinaryOperator> {
     match token {
         FireToken::Plus => Some(FireBinaryOperator::Add),
         FireToken::Minus => Some(FireBinaryOperator::Subtract),
@@ -757,7 +830,7 @@ fn binary_binding_power(op: &FireBinaryOperator) -> (u8, u8) {
 
         FireBinaryOperator::Power => (14, 13),
 
-        FireBinaryOperator::As => (15, 16),
+        FireBinaryOperator::As => (13, 14),
     }
 }
 
@@ -1223,3 +1296,8 @@ fn token_after_current<'a>(
         None => None,
     }
 }
+
+/// Minimum binding power of the operand of a prefix `-` / `!`: it takes `**`
+/// (`-a ** 2` is `-(a ** 2)`) but stops before `as` (`-1 as uint` is
+/// `(-1) as uint`), whose left binding power is lower.
+const UNARY_OPERAND_BP: u8 = 14;

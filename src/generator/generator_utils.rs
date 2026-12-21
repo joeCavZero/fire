@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::core::*;
 pub use crate::generator::generate::*;
@@ -14,6 +14,10 @@ pub struct FireGeneratorContext {
     using_globals: HashMap<FireNamePoolPtr, FireBindedHeapPtr>,
 
     scopes: Vec<HashMap<String, usize>>,
+    /// Per scope, the names in `scopes` that were bound by a type declaration.
+    type_scopes: Vec<HashSet<String>>,
+    /// Globals bound by a type declaration.
+    type_globals: HashSet<String>,
     scope_starts: Vec<usize>,
     next_local: usize,
     allocated_locals: usize,
@@ -37,6 +41,8 @@ impl FireGeneratorContext {
             using_globals: HashMap::new(),
 
             scopes: vec![HashMap::new()],
+            type_scopes: vec![HashSet::new()],
+            type_globals: HashSet::new(),
             scope_starts: vec![0],
             next_local: 0,
             allocated_locals: 0,
@@ -55,6 +61,8 @@ impl FireGeneratorContext {
             using_globals: self.using_globals.clone(),
 
             scopes: vec![HashMap::new()],
+            type_scopes: vec![HashSet::new()],
+            type_globals: self.type_globals.clone(),
             scope_starts: vec![0],
             next_local: 0,
             allocated_locals: 0,
@@ -147,6 +155,8 @@ impl FireGeneratorContext {
     }
 
     pub fn create_local(&mut self, name: String) -> usize {
+        self.unmark_type_name(&name);
+
         let local = self.next_local;
         self.next_local += 1;
         self.mark_local_allocated(local);
@@ -223,6 +233,8 @@ impl FireGeneratorContext {
     }
 
     pub fn insert_local(&mut self, name: String, local: usize) {
+        self.unmark_type_name(&name);
+
         match self.scopes.last_mut() {
             Some(scope) => {
                 scope.insert(name, local);
@@ -235,14 +247,68 @@ impl FireGeneratorContext {
         }
     }
 
+    fn unmark_type_name(&mut self, name: &str) {
+        match self.type_scopes.last_mut() {
+            Some(types) => {
+                types.remove(name);
+            }
+            None => {}
+        }
+    }
+
+    /// Records that the local `name`, just created in the current scope, holds
+    /// a declared type.
+    pub fn mark_local_type(&mut self, name: String) {
+        while self.type_scopes.len() < self.scopes.len() {
+            self.type_scopes.push(HashSet::new());
+        }
+
+        match self.type_scopes.last_mut() {
+            Some(types) => {
+                types.insert(name);
+            }
+            None => {}
+        }
+    }
+
+    pub fn mark_global_type(&mut self, name: String) {
+        self.type_globals.insert(name);
+    }
+
+    /// Whether `name` currently refers to a declared type: the innermost local
+    /// with that name, or else a global.
+    pub fn is_type_name(&self, name: &str) -> bool {
+        let mut index = self.scopes.len();
+
+        while index > 0 {
+            index -= 1;
+
+            let scope = match self.scopes.get(index) {
+                Some(scope) => scope,
+                None => continue,
+            };
+
+            if scope.contains_key(name) {
+                return match self.type_scopes.get(index) {
+                    Some(types) => types.contains(name),
+                    None => false,
+                };
+            }
+        }
+
+        self.type_globals.contains(name)
+    }
+
     pub fn push_scope(&mut self) {
         self.scopes.push(HashMap::new());
+        self.type_scopes.push(HashSet::new());
         self.scope_starts.push(self.next_local);
     }
 
     pub fn pop_scope(&mut self) {
         if self.scopes.len() > 1 {
             self.scopes.pop();
+            self.type_scopes.pop();
 
             match self.scope_starts.pop() {
                 Some(start) => {
@@ -456,6 +522,14 @@ pub fn generate_local_variable(
     variables: &FirePositionedVariablesDeclaration,
     immutable: bool,
 ) -> Result<(), FireError> {
+    if variables.value.from_as {
+        for name in &variables.value.names {
+            if context.is_type_name(&name.name.value) {
+                return Err(shadowed_type_error(&name.name));
+            }
+        }
+    }
+
     for index in 0..variables.value.names.len() {
         let source = match variables.value.value_at(index) {
             Some(value) => FireValueSource::Expression(value),
@@ -630,6 +704,7 @@ pub fn generate_local_type_declaration(
     }
 
     let local = context.create_local(declaration.value.name.value.clone());
+    context.mark_local_type(declaration.value.name.value.clone());
     context.push_positioned_instruction(
         FireInstruction::BindLocal(local),
         declaration.position.clone(),
@@ -662,6 +737,7 @@ pub fn generate_structured_local_type_declaration(
     generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
 
     let local = context.create_local(declaration.value.name.value.clone());
+    context.mark_local_type(declaration.value.name.value.clone());
     context.push_positioned_instruction(
         FireInstruction::BindLocal(local),
         declaration.position.clone(),
@@ -1479,4 +1555,16 @@ pub fn generate_reserved_temporary_local(
     }
 
     local
+}
+
+/// `p as Point;` where `Point` is a type: the statement would declare a
+/// variable named `Point` and hide the type.
+pub fn shadowed_type_error(name: &FirePositioned<String>) -> FireError {
+    FireError::new_positioned_message(
+        format!(
+            "'as' declaration would hide the type '{0}': 'x as {0};' declares a variable named '{0}'. To convert, write 'var y = x as {0};'; to shadow the type on purpose, write 'var {0} = x;'",
+            name.value
+        ),
+        name.position.clone(),
+    )
 }

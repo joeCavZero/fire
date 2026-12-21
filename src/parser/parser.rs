@@ -173,6 +173,10 @@ pub struct FireVariableDeclaration {
 pub struct FireVariablesDeclaration {
     pub names: Vec<FireVariableName>,
     pub values: Vec<FirePositionedExpression>,
+    /// Written as the `expr as name, ...;` sugar. Such a name may not shadow a
+    /// type visible in scope: `p as Point;` is almost always a conversion
+    /// written as a statement.
+    pub from_as: bool,
 }
 
 #[derive(Debug, Clone)]

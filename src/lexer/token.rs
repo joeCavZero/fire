@@ -206,6 +206,13 @@ impl FireToken {
             return Ok(token);
         }
 
+        if let Some(symbol) = source.chars().find(|c| *c == '^' || *c == '~') {
+            return Err(FireError::SyntaxError(format!(
+                "'{}' is not an operator in Fire: there are no bitwise operators (use '**' for powers, '&', '|' and '!=' to combine bools)",
+                symbol
+            )));
+        }
+
         match Self::parse_number_literal(&source) {
             Ok(Some(number_token)) => Ok(number_token),
 

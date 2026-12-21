@@ -14,6 +14,10 @@ The key is always an expression. `{k = 1}` uses the **value** of the variable
 `{"a" .. "b" = 1, n + 1 = 2}`. Keys and values are evaluated left to right.
 Writing the same key twice in one literal is an error.
 
+A `{` that **starts a statement** opens a block, so a map literal cannot start
+a statement: `{"a" = 1}.len();` is an error that says so. Wrap the map in
+parentheses (`({"a" = 1}).len();`) or assign it first.
+
 ## Keys
 
 Only `int`, `uint`, `byte`, `bool` and `string` values are keys. A float,

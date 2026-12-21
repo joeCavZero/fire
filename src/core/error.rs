@@ -127,7 +127,10 @@ pub enum FireError {
         right: FireValue,
     },
 
-    DivisionByZero,
+    /// An integer division or remainder by zero, or a float division or
+    /// remainder by zero (`1 / 0`, `1.0 % 0.0`). The message names the
+    /// operation and the type.
+    DivisionByZero(String),
 
     /// Operands of two different types where Fire would have to convert one
     /// of them implicitly (`1 + 1.5`, `1 < 1.5`, `1 == 1u`). Conversion is
@@ -139,6 +142,10 @@ pub enum FireError {
     UnsupportedOperation(String),
 
     ArithmeticOverflow,
+
+    /// An arithmetic result that does not fit in the operands' type
+    /// (`255b + 1b`, `0u - 1u`). The message names the operation and the type.
+    NumericOverflow(String),
 
     ArithmeticUnderflow,
 

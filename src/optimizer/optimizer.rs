@@ -115,6 +115,7 @@ fn optimize_declaration(
                 value: FireVariablesDeclaration {
                     names: declaration.value.names,
                     values,
+                    from_as: declaration.value.from_as,
                 },
             }))
         }

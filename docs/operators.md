@@ -45,7 +45,45 @@ handle values the built-in operators do not support.
 
 Fire has no native bitwise operators. `&` and `|` are the non-short-circuit
 logical operators and only accept bools (`&&` and `||` short-circuit).
-`1 & 2` is an error, and `^`, `~`, `<<` and `>>` are not operators.
+`1 & 2` is an error, and `^`, `~`, `<<` and `>>` are not operators: `1 ^ 2`
+fails with "'^' is not an operator in Fire".
+
+## Unary operators
+
+`!` only negates bools and unary `-` only negates `int`, `f32` and `f64`.
+`!1` fails with "cannot apply unary '!' to int"; `-x` on a uint or byte points
+to a conversion (`-(x as int)`).
+
+## Arithmetic errors
+
+Integer arithmetic is checked. A result that does not fit in the operands'
+type, and a division or remainder by zero (integers and floats), are errors
+that name the operation, its values and the type:
+
+```fire
+255b + 1b;   // arithmetic overflow: the result of 255b + 1b (both byte) does not fit in byte, which holds 0b to 255b
+0u - 1u;     // arithmetic overflow: the result of 0u - 1u (both uint) does not fit in uint ...
+1 / 0;       // division by zero: 1 / 0 (both int)
+```
+
+## try
+
+`try` takes exactly one call: a postfix expression ending in a function or
+method call, or an infix operation call (`try a op b`, both operands postfix
+expressions). Anything else is a parse error at the expression after `try`:
+
+```fire
+try f();
+try obj.method(1);
+try v[0]();
+try x is int;        // operation call
+try 1 + 2;           // error: 'try' must be followed by a call
+```
+
+The call ends the `try`: `try f() == 1` is `(try f()) == 1`. The `else`
+fallback is a unary expression: `try f() else 0 == 0` is
+`(try f() else 0) == 0`, and `try f() else -1` works. Use parentheses for a
+larger fallback: `try f() else (a + b)`.
 
 ## Chained comparisons
 

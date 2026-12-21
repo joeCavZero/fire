@@ -673,6 +673,127 @@ fn numeric_kind_name(cell: &FireCell) -> Option<&'static str> {
     }
 }
 
+/// A numeric cell written as a Fire literal of its type: `1`, `1u`, `255b`,
+/// `1.5f32`, `1.5`.
+fn numeric_literal_text(cell: &FireCell) -> String {
+    match cell {
+        FireCell::Int(value) => format!("{}", value),
+        FireCell::Uint(value) => format!("{}u", value),
+        FireCell::Byte(value) => format!("{}b", value),
+        FireCell::Float32(value) => format!("{:?}f32", value),
+        FireCell::Float64(value) => format!("{:?}", value),
+        other => format!("{:?}", other),
+    }
+}
+
+/// The values a numeric type holds, for overflow messages.
+fn numeric_range_text(cell: &FireCell) -> String {
+    match cell {
+        FireCell::Int(_) => format!("{} to {}", isize::MIN, isize::MAX),
+        FireCell::Uint(_) => format!("0u to {}u", usize::MAX),
+        FireCell::Byte(_) => "0b to 255b".to_string(),
+        _ => "its range".to_string(),
+    }
+}
+
+fn is_zero_cell(cell: &FireCell) -> bool {
+    match cell {
+        FireCell::Int(value) => *value == 0,
+        FireCell::Uint(value) => *value == 0,
+        FireCell::Byte(value) => *value == 0,
+        FireCell::Float32(value) => *value == 0.0,
+        FireCell::Float64(value) => *value == 0.0,
+        _ => false,
+    }
+}
+
+/// Why `binary_numeric_cells` gave no result for two numbers of the same type:
+/// a division or remainder by zero, or a result outside the type's range.
+fn failed_numeric_operation_error(
+    left: &FireCell,
+    right: &FireCell,
+    operation: NumericBinaryOperation,
+) -> FireError {
+    let kind = numeric_kind_name(left).unwrap_or("number");
+    let expression = format!(
+        "{} {} {}",
+        numeric_literal_text(left),
+        numeric_operation_symbol(operation),
+        numeric_literal_text(right)
+    );
+
+    let divides = match operation {
+        NumericBinaryOperation::Divide | NumericBinaryOperation::Remainder => true,
+        _ => false,
+    };
+
+    if divides && is_zero_cell(right) {
+        let what = match operation {
+            NumericBinaryOperation::Remainder => "remainder of a division by zero",
+            _ => "division by zero",
+        };
+
+        return FireError::DivisionByZero(format!(
+            "{}: {} (both {}); check the divisor first",
+            what, expression, kind
+        ));
+    }
+
+    let hint = match left {
+        FireCell::Uint(_) | FireCell::Byte(_) => {
+            "; convert the operands to int first (e.g. 'x as int')"
+        }
+        _ => "",
+    };
+
+    FireError::NumericOverflow(format!(
+        "arithmetic overflow: the result of {} (both {}) does not fit in {}, which holds {}{}",
+        expression,
+        kind,
+        kind,
+        numeric_range_text(left),
+        hint
+    ))
+}
+
+/// Error for a built-in unary operator applied to a value it does not support,
+/// with no custom operation to handle it.
+fn unsupported_unary_operation(
+    env: &FireEnv,
+    thread: FireHeapPtr,
+    operator: &str,
+    instruction: FireInstruction,
+) -> FireError {
+    let cell = match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
+        Ok(cell) => cell,
+        Err(e) => return e.push(FireError::InvalidInstruction(instruction)),
+    };
+
+    let value = match env.get_value_from_cell(cell.value().clone()) {
+        Ok(value) => value,
+        Err(e) => return e.push(FireError::InvalidInstruction(instruction)),
+    };
+
+    let kind = value_kind_name(&value);
+
+    let hint = match (operator, kind) {
+        ("!", "int") | ("!", "uint") | ("!", "byte") | ("!", "f32") | ("!", "f64") => {
+            "; '!' only negates bools, compare instead (e.g. 'x == 0'); there are no bitwise operators"
+        }
+        ("!", _) => "; '!' only negates bools",
+        ("-", "uint") | ("-", "byte") => {
+            "; uint and byte have no negative values, convert first (e.g. '-(x as int)')"
+        }
+        ("-", _) => "; unary '-' only negates int, f32 and f64",
+        _ => "",
+    };
+
+    FireError::UnsupportedOperation(format!(
+        "cannot apply unary '{}' to {}{}",
+        operator, kind, hint
+    ))
+}
+
 /// Error for two numbers of different types: Fire never converts implicitly.
 fn mixed_numeric_error(operator: &str, left: &FireCell, right: &FireCell) -> Option<FireError> {
     let (left_kind, right_kind) = match (numeric_kind_name(left), numeric_kind_name(right)) {
@@ -840,7 +961,11 @@ fn execute_binary_numeric_operation(
         Some(result) => result,
 
         None => {
-            return Err(FireError::InvalidInstruction(instruction));
+            return Err(failed_numeric_operation_error(
+                &left_cell,
+                &right_cell,
+                operation,
+            ));
         }
     };
 
@@ -1115,7 +1240,11 @@ fn execute_unary_negate_operation(
         FireCell::Int(v) => match v.checked_neg() {
             Some(value) => FireCell::Int(value),
             None => {
-                return Err(FireError::InvalidInstruction(instruction));
+                return Err(FireError::NumericOverflow(format!(
+                    "arithmetic overflow: the result of -({}) (int) does not fit in int, which holds {}",
+                    v,
+                    numeric_range_text(cell.value())
+                )));
             }
         },
         FireCell::Float32(v) => FireCell::Float32(-v),
@@ -2708,7 +2837,7 @@ pub fn execute_instruction(
                         Some(custom) => custom.clone(),
 
                         None => {
-                            return Err(FireError::InvalidInstruction(instruction));
+                            return Err(unsupported_unary_operation(env, thread, "-", instruction));
                         }
                     };
 
@@ -2867,7 +2996,7 @@ pub fn execute_instruction(
                     Some(custom) => custom.clone(),
 
                     None => {
-                        return Err(FireError::InvalidInstruction(instruction));
+                        return Err(unsupported_unary_operation(env, thread, "!", instruction));
                     }
                 };
 
