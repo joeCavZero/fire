@@ -305,9 +305,6 @@ pub fn generate_object_construction(
     context.push_positioned_instruction(FireInstruction::CreateTypedObject, pos.clone());
 
     for field in &construction.fields {
-        context
-            .push_positioned_instruction(FireInstruction::Duplicate, field.name.position.clone());
-
         let name = env.ensure_pooled_name_ptr(field.name.value.clone());
 
         match generate_expression(env, context, &field.value) {
@@ -320,7 +317,7 @@ pub fn generate_object_construction(
         }
 
         context.push_positioned_instruction(
-            FireInstruction::SetAttribute(name),
+            FireInstruction::InitField(name),
             field.name.position.clone(),
         );
     }

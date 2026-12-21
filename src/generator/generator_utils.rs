@@ -563,12 +563,14 @@ pub fn generate_value_sources<'a>(
     Ok(sources)
 }
 
-/// `var a, b = x, y;` inside a module body. Expects the module on top of the
-/// stack and leaves it there; sets one member per name.
+/// `var a, b = x, y;` / `const a, b = x, y;` inside a module body. Expects
+/// the module on top of the stack and leaves it there; sets one member per
+/// name. Const members are made immutable (deeply, like any const).
 pub fn generate_module_member_variables(
     env: &mut FireEnv,
     context: &mut FireGeneratorContext,
     variables: &FirePositionedVariablesDeclaration,
+    immutable: bool,
 ) -> Result<(), FireError> {
     let pos = variables.position.clone();
 
@@ -592,6 +594,7 @@ pub fn generate_module_member_variables(
             Err(e) => return Err(e),
         }
 
+        generate_make_immutable_if_needed(context, immutable, pos.clone());
         context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), pos.clone());
     }
 
@@ -1230,9 +1233,10 @@ pub fn generate_local_module_declaration(
         let declaration_value = match binded_declaration {
             FireBinded::Mutable(declaration) | FireBinded::Immutable(declaration) => declaration,
         };
+        let immutable = matches!(binded_declaration, FireBinded::Immutable(_));
 
         if let FireDeclaration::Var(variables) = declaration_value {
-            match generate_module_member_variables(env, context, variables) {
+            match generate_module_member_variables(env, context, variables, immutable) {
                 Ok(()) => {}
                 Err(e) => return Err(e),
             }
@@ -1329,6 +1333,7 @@ pub fn generate_local_module_declaration(
             }
         }
 
+        generate_make_immutable_if_needed(context, immutable, member_pos.clone());
         context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), member_pos);
     }
     generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
@@ -1356,9 +1361,10 @@ pub fn generate_module_declaration_value(
         let declaration_value = match binded_declaration {
             FireBinded::Mutable(declaration) | FireBinded::Immutable(declaration) => declaration,
         };
+        let immutable = matches!(binded_declaration, FireBinded::Immutable(_));
 
         if let FireDeclaration::Var(variables) = declaration_value {
-            match generate_module_member_variables(env, context, variables) {
+            match generate_module_member_variables(env, context, variables, immutable) {
                 Ok(()) => {}
                 Err(e) => return Err(e),
             }
@@ -1453,6 +1459,7 @@ pub fn generate_module_declaration_value(
             }
         }
 
+        generate_make_immutable_if_needed(context, immutable, member_pos.clone());
         context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), member_pos);
     }
 

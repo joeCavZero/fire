@@ -171,6 +171,9 @@ pub enum FireError {
     /// whose keys changed during the loop.
     InvalidIteration(String),
 
+    /// A type construction (`T:{z = 1}`) setting a field `T` does not declare.
+    UnknownField(String),
+
     // ======================
     // Erros de chamada
     // ======================

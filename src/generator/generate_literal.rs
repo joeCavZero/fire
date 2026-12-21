@@ -233,9 +233,10 @@ pub fn generate_module_literal(
         let declaration = match binded_declaration {
             FireBinded::Mutable(declaration) | FireBinded::Immutable(declaration) => declaration,
         };
+        let immutable = matches!(binded_declaration, FireBinded::Immutable(_));
 
         if let FireDeclaration::Var(variables) = declaration {
-            match generate_module_member_variables(env, context, variables) {
+            match generate_module_member_variables(env, context, variables, immutable) {
                 Ok(()) => {}
                 Err(e) => return Err(e),
             }
@@ -330,6 +331,7 @@ pub fn generate_module_literal(
             }
         }
 
+        generate_make_immutable_if_needed(context, immutable, member_pos.clone());
         context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), member_pos);
     }
 

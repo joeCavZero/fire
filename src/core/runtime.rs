@@ -1985,6 +1985,47 @@ pub fn execute_instruction(
             }
         }
 
+        FireInstruction::InitField(name_ptr) => {
+            let value_cell = match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
+                Ok(cell) => cell,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            let object_ptr = match env.get_thread_latest_binded_stated_cell(thread, 1) {
+                Ok(cell) => match cell.value() {
+                    FireCell::Reference(ptr) => *ptr,
+                    _ => return Err(FireError::ExpectedReference),
+                },
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            let name = env.get_pooled_name(name_ptr).cloned().unwrap_or_default();
+
+            match env.get_heap_mut(object_ptr) {
+                Some(FireValue::Box(FireBox::Object(object))) => match object.fields.get(&name_ptr)
+                {
+                    Some(FireBinded::Immutable(_)) => return Err(FireError::CannotMutateImmutable),
+                    Some(FireBinded::Mutable(_)) => {
+                        object.fields.insert(name_ptr, value_cell);
+                    }
+                    None => {
+                        return Err(FireError::UnknownField(format!(
+                            "'{}' is not a field of this type: a construction 'T:{{...}}' can only set the fields that T declares",
+                            name
+                        )));
+                    }
+                },
+                Some(_) => return Err(FireError::ExpectedObject),
+                None => return Err(FireError::HeapValueNotFound(object_ptr)),
+            }
+
+            // Pops the value; the object stays for the next field.
+            match env.pop_thread_stack_n_times(thread, 1) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+        }
+
         FireInstruction::GetAttribute(name_ptr) => {
             match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
                 Ok(object_cell) => {
@@ -2080,6 +2121,12 @@ pub fn execute_instruction(
 
                         match env.get_heap_mut(module_ptr) {
                             Some(FireValue::Box(FireBox::Module(module))) => {
+                                if let Some(FireBinded::Immutable(_)) =
+                                    module.members.get(&name_ptr)
+                                {
+                                    return Err(FireError::CannotMutateImmutable);
+                                }
+
                                 module.members.insert(name_ptr, value);
                             }
 
@@ -2140,7 +2187,12 @@ pub fn execute_instruction(
 
                     match env.pop_thread_stack_n_times(thread, 1) {
                         Ok(()) => {
-                            let value = inherit_binding_from_base(&module_cell, value);
+                            // A const member stays const (deeply) even when read
+                            // through a mutable module.
+                            let value = match value {
+                                FireBinded::Immutable(_) => value,
+                                value => inherit_binding_from_base(&module_cell, value),
+                            };
                             match env.push_thread_binded_stated_cell(thread, value) {
                                 Ok(()) => {}
                                 Err(e) => {

@@ -63,6 +63,7 @@ pub enum FireInstruction {
 
     GetAttribute(FireNamePoolPtr),
     SetAttribute(FireNamePoolPtr),
+    InitField(FireNamePoolPtr), // ...|object|v| ---> ...|object| , only a field the object's type declares
 
     GetMember(FireNamePoolPtr),
     SetMember(FireNamePoolPtr),
@@ -105,6 +106,7 @@ impl FireInstruction {
             (Self::PushString(left), Self::PushString(right))
             | (Self::GetAttribute(left), Self::GetAttribute(right))
             | (Self::SetAttribute(left), Self::SetAttribute(right))
+            | (Self::InitField(left), Self::InitField(right))
             | (Self::GetMember(left), Self::GetMember(right))
             | (Self::SetMember(left), Self::SetMember(right)) => left == right,
 

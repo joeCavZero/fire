@@ -83,8 +83,22 @@ var q = geo:Point:{x = 1, y = 2};
 ```
 
 There is no anonymous object literal: `{x = 1}` is a map whose key is the value
-of `x`. Inside a construction the names on the left are field names, not
-expressions.
+of `x`. Inside a construction the names on the left are always **field names**,
+never expressions, so `P:{x = x}` sets the field `x` to the value of the
+variable `x`:
+
+```fire
+var x = 9;
+var p = Point:{x = x, y = 0};   // field x = 9
+var m = {x = 1};                // map: key 9 (the value of x)
+```
+
+- A construction can only set fields the type declares (including fields of
+  its super types): `Point:{z = 1}` is a runtime error, `'z' is not a field of
+  this type`.
+- Each field is set at most once: `Point:{x = 1, x = 2}` is a syntax error.
+- Fields that are not set keep the value the type gives them. A `const` field
+  of the type cannot be set by a construction.
 
 Object fields are only reached with `.`: `p.x`, `p.x = 3`. Indexing an object
 (`p["x"]`) is an error; use a map for data keyed at runtime.

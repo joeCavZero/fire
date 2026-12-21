@@ -5,6 +5,9 @@ use crate::parser::parser::*;
 use crate::parser::parser_utils::expect_identifier;
 
 /// The fields of a type construction, after its `{`: `x = 1, y = 2}`.
+/// Unlike a map literal, the name on the left is always a field name, never an
+/// expression. Setting the same field twice is an error; fields that the type
+/// does not declare are rejected at runtime (`InitField`).
 pub fn parse_object_fields(
     ptokens: &mut FirePeekablePositionedToken,
     open_position: FirePosition,
@@ -42,6 +45,19 @@ pub fn parse_object_fields(
                 )));
             }
         };
+
+        if fields
+            .iter()
+            .any(|field: &FireObjectFieldLiteral| field.name.value == name.value)
+        {
+            return Err(FireError::new_positioned_message(
+                format!(
+                    "the field '{}' is set twice in this construction: set each field once",
+                    name.value
+                ),
+                name.position.clone(),
+            ));
+        }
 
         let equals_token = match ptokens.next() {
             Some(token) => token,
