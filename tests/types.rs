@@ -27,7 +27,7 @@ fn assert_error(source: &str, needle: &str) {
             source, needle, ast
         ),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }
@@ -121,7 +121,7 @@ fn assert_runtime_error(body: &str, needle: &str) {
             body, needle, value
         ),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }

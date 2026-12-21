@@ -32,7 +32,7 @@ fn assert_runtime_error(body: &str, needle: &str) {
             body, needle, value
         ),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }
@@ -45,7 +45,7 @@ fn assert_parse_error(source: &str, needle: &str) {
             source, needle, ast
         ),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }
@@ -164,7 +164,7 @@ fn const_member_in_program_mode() {
          func main() { m:x = 5; return m:x; }",
     );
     match error {
-        Err(e) => assert!(format!("{:?}", e).contains(IMMUTABLE), "{:?}", e),
+        Err(e) => assert!(format!("{}", e).contains(IMMUTABLE), "{:?}", e),
         Ok(value) => panic!("expected an error, got {:?}", value),
     }
 
@@ -173,7 +173,7 @@ fn const_member_in_program_mode() {
          func main() { m:v[0] = 5; return 0; }",
     );
     assert!(
-        matches!(&deep, Err(e) if format!("{:?}", e).contains(IMMUTABLE)),
+        matches!(&deep, Err(e) if format!("{}", e).contains(IMMUTABLE)),
         "{:?}",
         deep
     );

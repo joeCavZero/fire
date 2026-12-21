@@ -42,7 +42,7 @@ fn run_bool(body: &str) -> bool {
 fn error_text(result: Result<FireCell, FireError>, what: &str) -> String {
     match result {
         Ok(value) => panic!("expected {:?} to fail, got {:?}", what, value),
-        Err(e) => format!("{:?}", e),
+        Err(e) => format!("{}", e),
     }
 }
 
@@ -61,14 +61,14 @@ fn assert_runtime_error(body: &str, needles: &[&str]) {
 fn assert_parse_error(source: &str, needle: &str, column: usize) {
     let text = match script(source) {
         Ok(ast) => panic!("expected {:?} to fail, got {:?}", source, ast),
-        Err(e) => format!("{:?}", e),
+        Err(e) => format!("{}", e),
     };
 
     assert!(text.contains(needle), "expected {:?} in {}", needle, text);
 
-    let position = format!("line: 1, column: Some({}) }}", column);
+    let position = format!("1:{}: ", column);
     assert!(
-        text.contains(&position),
+        text.starts_with(&position),
         "expected the error at column {} of {:?}: {}",
         column,
         source,
@@ -105,7 +105,7 @@ fn try_rejects_anything_but_a_call_in_the_parser() {
 fn try_reports_a_missing_call_at_the_end_of_the_source() {
     let text = match script("var x = try") {
         Ok(ast) => panic!("expected an error, got {:?}", ast),
-        Err(e) => format!("{:?}", e),
+        Err(e) => format!("{}", e),
     };
 
     assert!(text.contains(TRY_MESSAGE), "{}", text);
@@ -378,7 +378,7 @@ fn bitwise_symbols_say_the_operator_does_not_exist() {
     ] {
         let text = match script(source) {
             Ok(ast) => panic!("expected {:?} to fail, got {:?}", source, ast),
-            Err(e) => format!("{:?}", e),
+            Err(e) => format!("{}", e),
         };
 
         assert!(text.contains(symbol), "{}", text);

@@ -14,9 +14,7 @@ pub fn generate_script_using(
     match generate_statements(env, &mut context, statements) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_script".to_string(),
-            )));
+            return Err(e);
         }
     }
 

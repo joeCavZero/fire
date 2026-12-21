@@ -49,9 +49,7 @@ pub fn parse_function_params(
         let expression = match parse_expression(ptokens) {
             Ok(expression) => expression,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_function_params".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -230,9 +228,7 @@ pub fn parse_function_params_declaration(
             match parse_type_hint(ptokens) {
                 Ok(type_expression) => Some(type_expression),
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_function_params".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
         } else {

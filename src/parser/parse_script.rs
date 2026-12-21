@@ -18,9 +18,7 @@ pub fn parse_script(ptokens: Vec<FirePositionedToken>) -> Result<FireAST, FireEr
         let statement = match parse_statement(&mut ptokens_iter) {
             Ok(statement) => statement,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_script".to_string(),
-                )));
+                return Err(finish_syntax_error(e, &ptokens));
             }
         };
 

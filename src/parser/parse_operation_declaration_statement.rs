@@ -35,18 +35,14 @@ pub fn parse_operation_declaration_statement(
     ) {
         Ok(name) => name,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_operation_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let params = match parse_function_params_declaration(ptokens) {
         Ok(params) => params,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_operation_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -57,10 +53,7 @@ pub fn parse_operation_declaration_statement(
         ));
     }
 
-    let return_type = match parse_optional_arrow_return_type(
-        ptokens,
-        "failed while parsing parse_operation_declaration_statement",
-    ) {
+    let return_type = match parse_optional_arrow_return_type(ptokens) {
         Ok(return_type) => return_type,
         Err(e) => return Err(e),
     };
@@ -68,18 +61,14 @@ pub fn parse_operation_declaration_statement(
     let body_statement = match parse_block_statement(ptokens) {
         Ok(statement) => statement,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_operation_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let body = match block_statements(body_statement, "expected operation body".to_string()) {
         Ok(body) => body,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_operation_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -103,7 +92,6 @@ pub fn parse_operation_declaration_statement(
 
 pub fn parse_optional_arrow_return_type(
     ptokens: &mut FirePeekablePositionedToken,
-    error_context: &str,
 ) -> Result<Option<FirePositionedTypeHint>, FireError> {
     let has_return_type = match ptokens.peek() {
         Some(token) => match &token.value {
@@ -121,6 +109,6 @@ pub fn parse_optional_arrow_return_type(
 
     match parse_type_hint(ptokens) {
         Ok(type_expression) => Ok(Some(type_expression)),
-        Err(e) => Err(e.push(FireError::SyntaxError(error_context.to_string()))),
+        Err(e) => Err(e),
     }
 }

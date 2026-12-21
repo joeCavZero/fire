@@ -30,9 +30,7 @@ pub fn parse_match_statement(
     let value = match parse_expression(ptokens) {
         Ok(value) => value,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_match_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -83,9 +81,7 @@ pub fn parse_match_statement(
                 let body_statement = match parse_block_statement(ptokens) {
                     Ok(statement) => statement,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_match_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
 
@@ -93,9 +89,7 @@ pub fn parse_match_statement(
                 {
                     Ok(body) => body,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_match_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
 
@@ -114,18 +108,14 @@ pub fn parse_match_statement(
                 let pattern = match parse_expression(ptokens) {
                     Ok(pattern) => pattern,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_match_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
 
                 let body_statement = match parse_block_statement(ptokens) {
                     Ok(statement) => statement,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_match_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
 
@@ -133,9 +123,7 @@ pub fn parse_match_statement(
                     match block_statements(body_statement, "expected match arm body".to_string()) {
                         Ok(body) => body,
                         Err(e) => {
-                            return Err(e.push(FireError::SyntaxError(
-                                "failed while parsing parse_match_statement".to_string(),
-                            )));
+                            return Err(e);
                         }
                     };
 

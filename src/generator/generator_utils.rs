@@ -638,9 +638,7 @@ pub fn generate_value_source(
     match source {
         FireValueSource::Expression(value) => match generate_expression(env, context, value) {
             Ok(()) => Ok(()),
-            Err(e) => Err(e.push(FireError::InvalidState(
-                "failed while generating generator_utils".to_string(),
-            ))),
+            Err(e) => Err(e),
         },
         FireValueSource::Local(local) => {
             context.push_positioned_instruction(FireInstruction::PushLocal(local), pos);
@@ -679,9 +677,7 @@ pub fn generate_value_sources<'a>(
         match generate_expression(env, context, value) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generator_utils".to_string(),
-                )));
+                return Err(e);
             }
         }
 
@@ -757,9 +753,7 @@ pub fn generate_local_type_declaration(
     match generate_type_expression(env, context, value) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generator_utils".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -792,9 +786,7 @@ pub fn generate_structured_local_type_declaration(
     match generate_type_literal(env, context, &literal, declaration.position.clone()) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generator_utils".to_string(),
-            )));
+            return Err(e);
         }
     };
     generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
@@ -826,9 +818,7 @@ pub fn generate_structured_global_type(
         match generate_expression(env, context, super_type) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating structured global type super".to_string(),
-                )));
+                return Err(e);
             }
         }
     }
@@ -856,9 +846,7 @@ pub fn generate_structured_global_type(
             Some(value) => match generate_expression(env, context, value) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating structured global type field".to_string(),
-                    )));
+                    return Err(e);
                 }
             },
 
@@ -893,9 +881,7 @@ pub fn generate_structured_global_type(
         let value = match generate_function_declaration_value(env, context, function) {
             Ok(value) => value,
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating structured global type function".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -1040,7 +1026,7 @@ pub fn generate_assignment_value(
                         );
                     }
                     Some(FireBinded::Immutable(_)) => {
-                        return Err(FireError::CannotMutateImmutable);
+                        return Err(const_assignment_error(identifier));
                     }
                     None => {
                         return Err(FireError::new_positioned_message(
@@ -1054,9 +1040,7 @@ pub fn generate_assignment_value(
             match generate_value_source(env, context, value, target.position.clone()) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generator_utils".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -1065,9 +1049,7 @@ pub fn generate_assignment_value(
         None => match generate_value_source(env, context, value, target.position.clone()) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generator_utils".to_string(),
-                )));
+                return Err(e);
             }
         },
     }
@@ -1109,27 +1091,21 @@ pub fn generate_index_assignment(
         match generate_expression(env, context, &index.object) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generator_utils".to_string(),
-                )));
+                return Err(e);
             }
         }
 
         match generate_expression(env, context, &index.index) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generator_utils".to_string(),
-                )));
+                return Err(e);
             }
         }
 
         match generate_value_source(env, context, value, pos.clone()) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generator_utils".to_string(),
-                )));
+                return Err(e);
             }
         }
 
@@ -1142,9 +1118,7 @@ pub fn generate_index_assignment(
     match generate_expression(env, context, &index.object) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generator_utils".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -1155,9 +1129,7 @@ pub fn generate_index_assignment(
     match generate_expression(env, context, &index.index) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generator_utils".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -1176,9 +1148,7 @@ pub fn generate_index_assignment(
             match generate_value_source(env, context, value, pos.clone()) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generator_utils".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -1205,18 +1175,14 @@ pub fn generate_attribute_assignment(
         match generate_expression(env, context, &attribute.object) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generator_utils".to_string(),
-                )));
+                return Err(e);
             }
         }
 
         match generate_value_source(env, context, value, pos.clone()) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generator_utils".to_string(),
-                )));
+                return Err(e);
             }
         }
 
@@ -1229,9 +1195,7 @@ pub fn generate_attribute_assignment(
     match generate_expression(env, context, &attribute.object) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generator_utils".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -1247,9 +1211,7 @@ pub fn generate_attribute_assignment(
             match generate_value_source(env, context, value, pos.clone()) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generator_utils".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -1307,18 +1269,14 @@ pub fn generate_member_assignment(
         match generate_expression(env, context, &member.object) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generator_utils".to_string(),
-                )));
+                return Err(e);
             }
         }
 
         match generate_value_source(env, context, value, pos.clone()) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generator_utils".to_string(),
-                )));
+                return Err(e);
             }
         }
 
@@ -1331,9 +1289,7 @@ pub fn generate_member_assignment(
     match generate_expression(env, context, &member.object) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generator_utils".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -1349,9 +1305,7 @@ pub fn generate_member_assignment(
             match generate_value_source(env, context, value, pos.clone()) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generator_utils".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -1411,9 +1365,7 @@ pub fn generate_local_module_declaration(
                 let value = match generate_function_declaration_value(env, context, declaration) {
                     Ok(v) => v,
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
                 context.push_const_and_const_instruction(
@@ -1427,9 +1379,7 @@ pub fn generate_local_module_declaration(
                 let value = match generate_operation_declaration_value(env, context, declaration) {
                     Ok(v) => v,
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
                 context.push_const_and_const_instruction(
@@ -1444,9 +1394,7 @@ pub fn generate_local_module_declaration(
                     match generate_type_expression(env, context, value) {
                         Ok(()) => {}
                         Err(e) => {
-                            return Err(e.push(FireError::InvalidState(
-                                "failed while generating generator_utils".to_string(),
-                            )));
+                            return Err(e);
                         }
                     };
                 }
@@ -1460,9 +1408,7 @@ pub fn generate_local_module_declaration(
                     match generate_type_literal(env, context, &literal, member_pos.clone()) {
                         Ok(()) => {}
                         Err(e) => {
-                            return Err(e.push(FireError::InvalidState(
-                                "failed while generating generator_utils".to_string(),
-                            )));
+                            return Err(e);
                         }
                     };
                 }
@@ -1472,9 +1418,7 @@ pub fn generate_local_module_declaration(
                 match generate_module_declaration_value(env, context, declaration) {
                     Ok(()) => {}
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
             }
@@ -1542,9 +1486,7 @@ pub fn generate_module_declaration_value(
                 let value = match generate_function_declaration_value(env, context, declaration) {
                     Ok(v) => v,
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
                 context.push_const_and_const_instruction(
@@ -1558,9 +1500,7 @@ pub fn generate_module_declaration_value(
                 let value = match generate_operation_declaration_value(env, context, declaration) {
                     Ok(v) => v,
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
                 context.push_const_and_const_instruction(
@@ -1574,9 +1514,7 @@ pub fn generate_module_declaration_value(
                 Some(value) => match generate_type_expression(env, context, value) {
                     Ok(()) => {}
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
+                        return Err(e);
                     }
                 },
                 None => {
@@ -1589,9 +1527,7 @@ pub fn generate_module_declaration_value(
                     match generate_type_literal(env, context, &literal, member_pos.clone()) {
                         Ok(()) => {}
                         Err(e) => {
-                            return Err(e.push(FireError::InvalidState(
-                                "failed while generating generator_utils".to_string(),
-                            )));
+                            return Err(e);
                         }
                     };
                 }
@@ -1601,9 +1537,7 @@ pub fn generate_module_declaration_value(
                 match generate_module_declaration_value(env, context, declaration) {
                     Ok(()) => {}
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generator_utils".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
             }
@@ -1645,14 +1579,9 @@ pub fn shadowed_type_error(name: &FirePositioned<String>) -> FireError {
 
 /// Assigning to a name declared `const` (or a `for each` variable).
 fn const_assignment_error(name: &FirePositioned<String>) -> FireError {
-    FireError::Stack(vec![
-        FireError::CannotMutateImmutable,
-        FireError::new_positioned_message(
-            format!(
-                "cannot assign to '{}': it is declared const (declare it with 'var' to reassign it)",
-                name.value
-            ),
-            name.position.clone(),
-        ),
-    ])
+    FireError::semantic(
+        format!("cannot assign to '{}'", name.value),
+        Some("it is declared const (declare it with 'var' to reassign it)".to_string()),
+        Some(name.position.clone()),
+    )
 }

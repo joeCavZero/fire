@@ -1,3 +1,4 @@
+use crate::core::diagnostic::*;
 use crate::core::error::*;
 
 #[derive(Clone, Debug)]
@@ -207,10 +208,11 @@ impl FireToken {
         }
 
         if let Some(symbol) = source.chars().find(|c| *c == '^' || *c == '~') {
-            return Err(FireError::SyntaxError(format!(
-                "'{}' is not an operator in Fire: there are no bitwise operators (use '**' for powers, '&', '|' and '!=' to combine bools)",
-                symbol
-            )));
+            return Err(lexical_error(
+                format!("'{}' is not an operator in Fire", symbol),
+                "there are no bitwise operators (use '**' for powers, '&', '|' and '!=' to combine bools)"
+                    .to_string(),
+            ));
         }
 
         match Self::parse_number_literal(&source) {
@@ -220,10 +222,10 @@ impl FireToken {
                 if Self::is_valid_identifier(&source) {
                     Ok(Self::Identifier(source))
                 } else {
-                    Err(FireError::SyntaxError(format!(
-                        "invalid identifier: {}",
-                        source
-                    )))
+                    Err(lexical_error(
+                        "invalid identifier",
+                        format!("found '{}'", source),
+                    ))
                 }
             }
 
@@ -239,10 +241,7 @@ impl FireToken {
         let clean = source.replace('_', "");
 
         if clean.is_empty() {
-            return Err(FireError::SyntaxError(format!(
-                "invalid number literal: {}",
-                source
-            )));
+            return Err(invalid_number(source, None));
         }
 
         if let Some(body) = clean.strip_suffix("f64") {
@@ -260,71 +259,69 @@ impl FireToken {
         if let Some(body) = clean.strip_suffix('i') {
             return match Self::parse_int::<isize>(body, source) {
                 Ok(val) => Ok(Some(Self::IntLiteral(val))),
-                Err(e) => Err(FireError::SyntaxError(e.to_string())),
+                Err(e) => Err(e),
             };
         }
 
         if let Some(body) = clean.strip_suffix('u') {
             return match Self::parse_int::<usize>(body, source) {
                 Ok(val) => Ok(Some(Self::UintLiteral(val))),
-                Err(e) => Err(FireError::SyntaxError(e.to_string())),
+                Err(e) => Err(e),
             };
         }
 
         if let Some(body) = clean.strip_suffix('b') {
             return match Self::parse_int::<u8>(body, source) {
                 Ok(val) => Ok(Some(Self::ByteLiteral(val))),
-                Err(e) => Err(FireError::SyntaxError(e.to_string())),
+                Err(e) => Err(e),
             };
         }
 
         if Self::is_digits(&clean) {
             return match clean.parse::<isize>() {
                 Ok(val) => Ok(Some(Self::IntLiteral(val))),
-                Err(e) => Err(FireError::SyntaxError(e.to_string())),
+                Err(e) => Err(invalid_number(source, Some(e.to_string()))),
             };
         }
 
-        Err(FireError::SyntaxError("invalid number literal".to_string()))
+        Err(invalid_number(source, None))
     }
 
-    fn parse_int<T>(body: &str, original: &str) -> Result<T, String>
+    fn parse_int<T>(body: &str, original: &str) -> Result<T, FireError>
     where
         T: std::str::FromStr,
     {
         if !Self::is_digits(body) {
-            return Err(format!("invalid number literal: {}", original));
+            return Err(invalid_number(original, None));
         }
 
-        body.parse::<T>()
-            .map_err(|_| format!("invalid number literal: {}", original))
+        body.parse::<T>().map_err(|_| {
+            invalid_number(
+                original,
+                Some("the value does not fit in its type".to_string()),
+            )
+        })
     }
 
     fn parse_float32(body: &str, original: &str) -> Result<Self, FireError> {
         if !Self::is_float_body(body) {
-            return Err(FireError::SyntaxError(format!(
-                "invalid number literal: {}",
-                original
-            )));
+            return Err(invalid_number(original, None));
         }
 
         match body.parse::<f32>().map(Self::Float32Literal) {
             Ok(v) => Ok(v),
-            Err(e) => Err(FireError::SyntaxError(e.to_string())),
+            Err(e) => Err(invalid_number(original, Some(e.to_string()))),
         }
     }
 
     fn parse_float64(body: &str, original: &str) -> Result<Self, FireError> {
         if !Self::is_float_body(body) {
-            return Err(FireError::SyntaxError(format!(
-                "invalid number literal: {}",
-                original
-            )));
+            return Err(invalid_number(original, None));
         }
 
         match body.parse::<f64>().map(Self::Float64Literal) {
             Ok(v) => Ok(v),
-            Err(e) => Err(FireError::SyntaxError(e.to_string())),
+            Err(e) => Err(invalid_number(original, Some(e.to_string()))),
         }
     }
 
@@ -365,4 +362,24 @@ impl FireToken {
 
         chars.all(Self::is_identifier_continue)
     }
+}
+
+/// A lexical error without a position: `lex_source` adds the position of the
+/// token.
+fn lexical_error(message: impl Into<String>, detail: String) -> FireError {
+    FireError::Diagnostic(FireDiagnostic::new(
+        FireDiagnosticKind::Lexical,
+        message,
+        Some(detail),
+        None,
+    ))
+}
+
+fn invalid_number(source: &str, reason: Option<String>) -> FireError {
+    let detail = match reason {
+        Some(reason) => format!("found '{}': {}", source, reason),
+        None => format!("found '{}'", source),
+    };
+
+    lexical_error("invalid number literal", detail)
 }

@@ -18,9 +18,7 @@ pub fn parse_program(ptokens: Vec<FirePositionedToken>) -> Result<FireAST, FireE
         let statement = match parse_statement(&mut ptokens_iter) {
             Ok(stmt) => stmt,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_program".to_string(),
-                )));
+                return Err(finish_syntax_error(e, &ptokens));
             }
         };
 
@@ -29,9 +27,13 @@ pub fn parse_program(ptokens: Vec<FirePositionedToken>) -> Result<FireAST, FireE
                 declarations.push(declaration);
             }
             _ => {
-                return Err(FireError::new_positioned_message(
-                    "program mode only accepts declarations".to_string(),
-                    statement.position.clone(),
+                return Err(finish_syntax_error(
+                    syntax_error(
+                        "program mode only accepts declarations",
+                        "use 'func', 'var', 'const', 'type', 'mod' or 'oper' here; statements go inside functions",
+                        statement.position.clone(),
+                    ),
+                    &ptokens,
                 ));
             }
         }

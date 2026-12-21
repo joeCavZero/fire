@@ -27,18 +27,14 @@ pub fn parse_type_literal(
     let supers = match parse_type_supers(ptokens) {
         Ok(supers) => supers,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_literal".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let (fields, functions) = match parse_type_members(ptokens) {
         Ok(members) => members,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_literal".to_string(),
-            )));
+            return Err(e);
         }
     };
 

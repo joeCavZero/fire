@@ -50,9 +50,7 @@ pub fn parse_block_statement(
                 let statement = match parse_statement(ptokens) {
                     Ok(statement) => statement,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_block_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
 

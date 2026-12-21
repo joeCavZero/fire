@@ -33,10 +33,44 @@ pub fn expect_semicolon(
         None => "end of input".to_string(),
     };
 
-    Err(FireError::new_positioned_message(
-        format!("missing ';' after {}: expected ';', found {}", what, found),
+    Err(syntax_error(
+        format!("missing ';' after {}", what),
+        format!("expected ';', found {}", found),
         position,
     ))
+}
+
+/// A syntax error with a short `message` and a `detail` saying what was
+/// expected and found, or how to write it.
+pub fn syntax_error(
+    message: impl Into<String>,
+    detail: impl Into<String>,
+    position: FirePosition,
+) -> FireError {
+    FireError::syntax(message, Some(detail.into()), Some(position))
+}
+
+/// Turns an error from the statement parsers into the single syntax
+/// diagnostic the host receives. An error without a position was found at the
+/// end of the source, so it points at the last token.
+pub fn finish_syntax_error(error: FireError, tokens: &[FirePositionedToken]) -> FireError {
+    let mut diagnostics = FireDiagnostic::collect(FireDiagnosticKind::Syntax, error);
+
+    let mut diagnostic = if diagnostics.is_empty() {
+        FireDiagnostic::new(FireDiagnosticKind::Syntax, "invalid syntax", None, None)
+    } else {
+        diagnostics.remove(0)
+    };
+
+    if diagnostic.position.is_none() {
+        diagnostic.position = tokens.last().map(|token| token.position.clone());
+
+        if diagnostic.detail.is_none() {
+            diagnostic.detail = Some("found end of input".to_string());
+        }
+    }
+
+    FireError::Diagnostic(diagnostic)
 }
 
 /// Parses one statement with `parse` and, when the statement kind requires it,

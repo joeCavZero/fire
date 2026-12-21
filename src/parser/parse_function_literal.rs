@@ -30,9 +30,7 @@ pub fn parse_function_literal(
     let params = match parse_function_params_declaration(ptokens) {
         Ok(params) => params,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_function_literal".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -50,9 +48,7 @@ pub fn parse_function_literal(
         match parse_type_hint(ptokens) {
             Ok(type_expression) => Some(type_expression),
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_function_literal".to_string(),
-                )));
+                return Err(e);
             }
         }
     } else {
@@ -80,9 +76,7 @@ pub fn parse_function_literal(
     let body_statement = match parse_block_statement(ptokens) {
         Ok(statement) => statement,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_function_literal".to_string(),
-            )));
+            return Err(e);
         }
     };
 

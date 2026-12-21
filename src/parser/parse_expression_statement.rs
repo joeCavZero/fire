@@ -18,7 +18,7 @@ pub fn parse_expression_statement(
 ) -> Result<FirePositionedStatement, FireError> {
     let first = match parse_statement_level_expression(ptokens) {
         Ok(expression) => expression,
-        Err(e) => return Err(with_context(e)),
+        Err(e) => return Err(e),
     };
 
     let position = first.position.clone();
@@ -38,20 +38,21 @@ pub fn parse_expression_statement(
 
         let target = match parse_statement_level_expression(ptokens) {
             Ok(expression) => expression,
-            Err(e) => return Err(with_context(e)),
+            Err(e) => return Err(e),
         };
 
         if is_next(ptokens, |token| matches!(token, FireToken::As)) {
-            return Err(FireError::new_positioned_message(
-                "an 'as' declaration takes a single value: write 'value as a, b;'".to_string(),
+            return Err(syntax_error(
+                "an 'as' declaration takes a single value",
+                "write 'value as a, b;'",
                 target.position.clone(),
             ));
         }
 
         if is_next(ptokens, is_increment_token) {
-            return Err(FireError::new_positioned_message(
-                "'++' and '--' take a single target: write 'a++; b++;' or 'a, b += 1, 1;'"
-                    .to_string(),
+            return Err(syntax_error(
+                "'++' and '--' take a single target",
+                "write 'a++; b++;' or 'a, b += 1, 1;'",
                 target.position.clone(),
             ));
         }
@@ -76,11 +77,9 @@ pub fn parse_expression_statement(
                     None => "end of input".to_string(),
                 };
 
-                return Err(FireError::new_positioned_message(
-                    format!(
-                        "expected '=' or a compound assignment after a list of targets, found {}",
-                        found
-                    ),
+                return Err(syntax_error(
+                    "expected '=' or a compound assignment after a list of targets",
+                    format!("found {}", found),
                     position,
                 ));
             }
@@ -106,9 +105,9 @@ pub fn parse_expression_statement(
 
     for target in &targets {
         if !is_assignable(&target.value) {
-            return Err(FireError::new_positioned_message(
-                "invalid assignment target: expected a name, 'object.field', 'vector[index]' or 'module:member'"
-                    .to_string(),
+            return Err(syntax_error(
+                "invalid assignment target",
+                "expected a name, 'object.field', 'vector[index]' or 'module:member'",
                 target.position.clone(),
             ));
         }
@@ -116,7 +115,7 @@ pub fn parse_expression_statement(
 
     let values = match parse_expression_list(ptokens) {
         Ok(values) => values,
-        Err(e) => return Err(with_context(e)),
+        Err(e) => return Err(e),
     };
 
     if operator == FireAssignOperator::Assign {
@@ -125,9 +124,10 @@ pub fn parse_expression_statement(
             Err(e) => return Err(e),
         }
     } else if values.len() != targets.len() {
-        return Err(FireError::new_positioned_message(
+        return Err(syntax_error(
+            "compound assignment needs one value per target",
             format!(
-                "compound assignment needs one value per target: {} {} but {} {}",
+                "{} {} but {} {}",
                 targets.len(),
                 if targets.len() == 1 {
                     "target"
@@ -173,7 +173,7 @@ fn parse_as_declaration(
 
     let names = match parse_variable_names(ptokens, as_token.position.clone()) {
         Ok(names) => names,
-        Err(e) => return Err(with_context(e)),
+        Err(e) => return Err(e),
     };
 
     // The statement terminator is checked by `parse_statement`; checked here too
@@ -187,18 +187,17 @@ fn parse_as_declaration(
         Some(token) => match &token.value {
             FireToken::Semicolon => {}
             other => {
-                return Err(FireError::new_positioned_message(
-                    format!(
-                        "missing ';' after 'as' declaration: expected ';', found {}",
-                        describe_token(other)
-                    ),
+                return Err(syntax_error(
+                    "missing ';' after 'as' declaration",
+                    format!("expected ';', found {}", describe_token(other)),
                     last_name_position,
                 ));
             }
         },
         None => {
-            return Err(FireError::new_positioned_message(
-                "missing ';' after 'as' declaration: expected ';', found end of input".to_string(),
+            return Err(syntax_error(
+                "missing ';' after 'as' declaration",
+                "expected ';', found end of input",
                 last_name_position,
             ));
         }
@@ -275,15 +274,9 @@ fn parse_increment(
                     ""
                 };
 
-                return Err(FireError::new_positioned_message(
-                    format!(
-                        "unexpected {} after 'x{}': '{}' only forms the statement 'x{};'{}",
-                        describe_token(other),
-                        text,
-                        text,
-                        text,
-                        hint
-                    ),
+                return Err(syntax_error(
+                    format!("unexpected {} after 'x{}'", describe_token(other), text),
+                    format!("'{}' only forms the statement 'x{};'{}", text, text, hint),
                     next.position.clone(),
                 ));
             }
@@ -327,12 +320,6 @@ fn is_next(ptokens: &mut FirePeekablePositionedToken, test: fn(&FireToken) -> bo
         Some(token) => test(&token.value),
         None => false,
     }
-}
-
-fn with_context(e: FireError) -> FireError {
-    e.push(FireError::SyntaxError(
-        "failed while parsing parse_expression_statement".to_string(),
-    ))
 }
 
 fn is_assignable(expression: &FireExpression) -> bool {

@@ -23,9 +23,7 @@ pub fn generate_program_using(
     match allocate_program_globals(env, declarations, &mut context) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_program".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -210,9 +208,7 @@ fn generate_global_declaration(
 
     match result {
         Ok(()) => Ok(()),
-        Err(e) => Err(e.push(FireError::InvalidState(
-            "failed while generating generate_program".to_string(),
-        ))),
+        Err(e) => Err(e),
     }
 }
 
@@ -280,9 +276,7 @@ fn generate_global_operation(
     let value = match generate_operation_declaration_value(env, context, declaration) {
         Ok(value) => value,
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_program".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -319,9 +313,7 @@ fn generate_global_function(
     let value = match generate_function_declaration_value(env, context, declaration) {
         Ok(value) => value,
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_program".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -372,9 +364,7 @@ fn generate_global_module(
     ) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating global module members".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -576,9 +566,7 @@ fn generate_global_type(
             match generate_type_expression(env, context, value) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating global type".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -591,9 +579,7 @@ fn generate_global_type(
         None => match generate_structured_global_type(env, context, value_ptr, declaration) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating structured global type".to_string(),
-                )));
+                return Err(e);
             }
         },
     }

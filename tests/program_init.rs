@@ -22,7 +22,7 @@ fn program_int(source: &str) -> isize {
 fn assert_used_before_initialized(source: &str, name: &str) {
     let text = match run_program(source) {
         Ok(value) => panic!("expected {:?} to fail, got {:?}", source, value),
-        Err(e) => format!("{:?}", e),
+        Err(e) => format!("{}", e),
     };
 
     assert!(text.contains("UsedBeforeInitialized"), "{}", text);
@@ -112,7 +112,7 @@ fn var_using_a_var_declared_below_is_a_clear_error() {
 fn error_points_at_the_use() {
     let text = match run_program("var x = y;\nvar y = 1;\nfunc main() { return x; }") {
         Ok(value) => panic!("expected an error, got {:?}", value),
-        Err(e) => format!("{:?}", e),
+        Err(e) => format!("{}", e),
     };
 
     assert!(text.contains("line: 1, column: Some(9)"), "{}", text);

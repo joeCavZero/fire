@@ -40,9 +40,7 @@ pub fn parse_object_fields(
         ) {
             Ok(name) => name,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_object_fields".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -82,9 +80,7 @@ pub fn parse_object_fields(
         let value = match parse_expression(ptokens) {
             Ok(expression) => expression,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_object_fields".to_string(),
-                )));
+                return Err(e);
             }
         };
 

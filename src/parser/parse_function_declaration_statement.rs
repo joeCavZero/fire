@@ -30,18 +30,14 @@ pub fn parse_function_declaration_statement(
     let name = match parse_function_name(ptokens, &func_token.position) {
         Ok(name) => name,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_function_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let params = match parse_function_params_declaration(ptokens) {
         Ok(params) => params,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_function_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -59,9 +55,7 @@ pub fn parse_function_declaration_statement(
         match parse_type_hint(ptokens) {
             Ok(type_expression) => Some(type_expression),
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_function_declaration_statement".to_string(),
-                )));
+                return Err(e);
             }
         }
     } else {
@@ -89,9 +83,7 @@ pub fn parse_function_declaration_statement(
     let body_statement = match parse_block_statement(ptokens) {
         Ok(statement) => statement,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_function_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 

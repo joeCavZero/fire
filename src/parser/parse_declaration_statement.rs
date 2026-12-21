@@ -35,18 +35,14 @@ pub fn parse_binded_declaration(
         match parse_const_declaration(tokens) {
             Ok(v) => v,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_declaration_statement".to_string(),
-                )));
+                return Err(e);
             }
         }
     } else {
         match parse_mutable_declaration(tokens) {
             Ok(v) => v,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_declaration_statement".to_string(),
-                )));
+                return Err(e);
             }
         }
     };
@@ -84,9 +80,7 @@ pub fn parse_variable_declaration_statement(
     let names = match parse_variable_names(ptokens, var_token.position.clone()) {
         Ok(names) => names,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -98,9 +92,7 @@ pub fn parse_variable_declaration_statement(
         match parse_expression_list(ptokens) {
             Ok(values) => values,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_declaration_statement".to_string(),
-                )));
+                return Err(e);
             }
         }
     } else {
@@ -157,9 +149,7 @@ pub fn parse_variable_names(
             match parse_type_hint(ptokens) {
                 Ok(type_hint) => Some(type_hint),
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing variable type hint".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
         } else {
@@ -207,9 +197,10 @@ pub fn check_value_count(
     values: &Vec<FirePositionedExpression>,
 ) -> Result<(), FireError> {
     match values.get(name_count) {
-        Some(extra) => Err(FireError::new_positioned_message(
+        Some(extra) => Err(syntax_error(
+            "too many values",
             format!(
-                "too many values: {} {} but {} values",
+                "{} {} but {} values",
                 name_count,
                 if name_count == 1 { "name" } else { "names" },
                 values.len()
@@ -228,9 +219,7 @@ pub fn parse_const_declaration(
             let statement = match parse_function_declaration_statement(tokens) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_declaration_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             extract_declaration(statement)
@@ -240,9 +229,7 @@ pub fn parse_const_declaration(
             let statement = match parse_type_declaration_statement(tokens) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_declaration_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             extract_declaration(statement)
@@ -252,9 +239,7 @@ pub fn parse_const_declaration(
             let statement = match parse_module_declaration_statement(tokens) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_declaration_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             extract_declaration(statement)
@@ -264,9 +249,7 @@ pub fn parse_const_declaration(
             let statement = match parse_operation_declaration_statement(tokens) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_declaration_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             extract_declaration(statement)
@@ -294,9 +277,7 @@ fn parse_const_variable_declaration(
     let names = match parse_variable_names(tokens, position.clone()) {
         Ok(names) => names,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -326,9 +307,7 @@ fn parse_const_variable_declaration(
     let values = match parse_expression_list(tokens) {
         Ok(values) => values,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -358,9 +337,7 @@ pub fn parse_declaration_statement(
     let declaration = match parse_binded_declaration(tokens) {
         Ok(v) => v,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -378,9 +355,7 @@ pub fn parse_mutable_declaration(
             let statement = match parse_variable_declaration_statement(tokens) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_declaration_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             extract_declaration(statement)
@@ -390,9 +365,7 @@ pub fn parse_mutable_declaration(
             let statement = match parse_function_declaration_statement(tokens) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_declaration_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             extract_declaration(statement)
@@ -402,9 +375,7 @@ pub fn parse_mutable_declaration(
             let statement = match parse_type_declaration_statement(tokens) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_declaration_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             extract_declaration(statement)
@@ -414,9 +385,7 @@ pub fn parse_mutable_declaration(
             let statement = match parse_module_declaration_statement(tokens) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_declaration_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             extract_declaration(statement)
@@ -426,9 +395,7 @@ pub fn parse_mutable_declaration(
             let statement = match parse_operation_declaration_statement(tokens) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_declaration_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             extract_declaration(statement)
@@ -503,9 +470,7 @@ pub fn parse_declaration_body(
                 let statement = match parse_statement(ptokens) {
                     Ok(statement) => statement,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_declaration_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
 

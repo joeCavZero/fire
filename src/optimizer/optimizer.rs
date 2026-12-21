@@ -8,7 +8,13 @@ use crate::optimizer::constant_propagation;
 use crate::optimizer::dead_code;
 use crate::optimizer::empty_blocks;
 
+/// Optimizes `ast`. Errors are returned as semantic diagnostics.
 pub fn optimize_ast(ast: FireAST, config: FireOptimizerConfig) -> Result<FireAST, FireError> {
+    optimize_ast_inner(ast, config)
+        .map_err(|e| FireDiagnostic::into_error(FireDiagnosticKind::Semantic, e))
+}
+
+fn optimize_ast_inner(ast: FireAST, config: FireOptimizerConfig) -> Result<FireAST, FireError> {
     let mut constants = constant_propagation::FireConstantPropagationScope::new();
 
     match ast {
@@ -16,9 +22,7 @@ pub fn optimize_ast(ast: FireAST, config: FireOptimizerConfig) -> Result<FireAST
             let declarations = match optimize_declarations(declarations, &config, &mut constants) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while optimizing ast program".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -29,9 +33,7 @@ pub fn optimize_ast(ast: FireAST, config: FireOptimizerConfig) -> Result<FireAST
             let statements = match optimize_statements(statements, &config, &mut constants) {
                 Ok(v) => v,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while optimizing ast script".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -51,9 +53,7 @@ fn optimize_declarations(
         let declaration = match optimize_binded_declaration(declaration, config, constants) {
             Ok(v) => v,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while optimizing declarations".to_string(),
-                )));
+                return Err(e);
             }
         };
 

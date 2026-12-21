@@ -93,9 +93,7 @@ pub fn generate_function_value(
     match generate_statements(env, &mut context, body) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_function".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -116,18 +114,14 @@ pub fn generate_function_call(
     match generate_expression(env, context, &call.function) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_function_call function".to_string(),
-            )));
+            return Err(e);
         }
     }
 
     let variadic_index = match generate_function_call_args(env, context, &call.args) {
         Ok(value) => value,
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_function_call args".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -158,9 +152,7 @@ pub fn generate_local_function_declaration(
             let value = match generate_function_declaration_value(env, context, declaration) {
                 Ok(value) => value,
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_function".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -187,9 +179,7 @@ pub fn generate_local_function_declaration(
             let value = match generate_function_declaration_value(env, context, declaration) {
                 Ok(value) => value,
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_function".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -249,9 +239,7 @@ pub fn generate_function_call_args(
         match generate_expression(env, context, &arg.value.expression) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating function call arg".to_string(),
-                )));
+                return Err(e);
             }
         }
     }

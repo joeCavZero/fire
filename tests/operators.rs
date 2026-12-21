@@ -45,7 +45,7 @@ fn assert_runtime_error(body: &str, needle: &str) {
             body, needle, value
         ),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }
@@ -303,7 +303,7 @@ fn equality_does_not_chain() {
     ] {
         let text = match script(source) {
             Ok(ast) => panic!("expected {:?} to fail, got {:?}", source, ast),
-            Err(e) => format!("{:?}", e),
+            Err(e) => format!("{}", e),
         };
 
         assert!(
@@ -312,7 +312,7 @@ fn equality_does_not_chain() {
             text
         );
         assert!(
-            text.contains(&format!("line: 1, column: Some({}) }}", column)),
+            text.starts_with(&format!("1:{}: ", column)),
             "expected column {} for {:?}: {}",
             column,
             source,

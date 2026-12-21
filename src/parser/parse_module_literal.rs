@@ -29,9 +29,7 @@ pub fn parse_module_literal(
     let body = match parse_declaration_body(ptokens) {
         Ok(body) => body,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_module_literal".to_string(),
-            )));
+            return Err(e);
         }
     };
 

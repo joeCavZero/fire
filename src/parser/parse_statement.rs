@@ -23,9 +23,7 @@ pub fn parse_statement(
 ) -> Result<FirePositionedStatement, FireError> {
     match parse_terminated_statement(ptokens, parse_unterminated_statement) {
         Ok(statement) => Ok(statement),
-        Err(e) => Err(e.push(FireError::SyntaxError(
-            "failed while parsing parse_statement".to_string(),
-        ))),
+        Err(e) => Err(e),
     }
 }
 
@@ -44,9 +42,9 @@ fn parse_unterminated_statement(
             let position = token.position.clone();
 
             if is_map_literal_statement_ahead(ptokens) {
-                return Err(FireError::new_positioned_message(
-                    "a statement cannot start with a map literal: '{' at the start of a statement opens a block. Wrap the map in parentheses ('({\"a\" = 1}).len();') or assign it first ('var m = {\"a\" = 1};')"
-                        .to_string(),
+                return Err(syntax_error(
+                    "a statement cannot start with a map literal",
+                    "'{' at the start of a statement opens a block. Wrap the map in parentheses ('({\"a\" = 1}).len();') or assign it first ('var m = {\"a\" = 1};')",
                     position,
                 ));
             }

@@ -22,7 +22,7 @@ fn assert_parse_error(source: &str, needle: &str) {
             source, needle, ast
         ),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }
@@ -91,7 +91,7 @@ fn assert_runtime_error(body: &str, needle: &str) {
             body, needle, value
         ),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }
@@ -303,17 +303,18 @@ fn map_can_change_after_the_loop() {
 
 #[test]
 fn loop_variables_are_const() {
+    // Rejected when the function is compiled.
     assert_runtime_error(
         "for each v in [1] { v = 2; } return 0;",
-        "CannotMutateImmutable",
+        "cannot assign to 'v': it is declared const",
     );
     assert_runtime_error(
         "for each i, v in [1] { i = 2; } return 0;",
-        "CannotMutateImmutable",
+        "cannot assign to 'i': it is declared const",
     );
     assert_runtime_error(
         r#"for each k, v in {"a" = 1} { k = "b"; } return 0;"#,
-        "CannotMutateImmutable",
+        "cannot assign to 'k': it is declared const",
     );
 }
 

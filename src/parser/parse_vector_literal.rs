@@ -49,9 +49,7 @@ pub fn parse_vector_literal(
         let value = match parse_expression(ptokens) {
             Ok(expression) => expression,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_vector_literal".to_string(),
-                )));
+                return Err(e);
             }
         };
 

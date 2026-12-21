@@ -15,9 +15,7 @@ pub fn generate_while_statement(
     match generate_expression(env, context, &statement.condition) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_loops".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -30,9 +28,7 @@ pub fn generate_while_statement(
         Ok(()) => {}
         Err(e) => {
             context.pop_loop();
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_loops".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -72,9 +68,7 @@ pub fn generate_loop_statement(
         Ok(()) => {}
         Err(e) => {
             context.pop_loop();
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_loops".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -108,9 +102,7 @@ pub fn generate_for_statement(
             Ok(()) => {}
             Err(e) => {
                 context.pop_scope();
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_loops".to_string(),
-                )));
+                return Err(e);
             }
         },
         None => {}
@@ -123,9 +115,7 @@ pub fn generate_for_statement(
                 Ok(()) => {}
                 Err(e) => {
                     context.pop_scope();
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_loops".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -143,9 +133,7 @@ pub fn generate_for_statement(
         Err(e) => {
             context.pop_loop();
             context.pop_scope();
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_loops".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -157,9 +145,7 @@ pub fn generate_for_statement(
             Err(e) => {
                 context.pop_loop();
                 context.pop_scope();
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_loops".to_string(),
-                )));
+                return Err(e);
             }
         },
         None => {}
@@ -227,9 +213,7 @@ pub fn generate_for_each_statement(
         Ok(()) => {}
         Err(e) => {
             context.pop_scope();
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating the for each iterable".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -289,9 +273,7 @@ pub fn generate_for_each_statement(
             context.pop_loop();
             context.pop_scope();
             context.pop_scope();
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_loops".to_string(),
-            )));
+            return Err(e);
         }
     }
 

@@ -14,9 +14,7 @@ pub fn parse_type_expression(
     let type_expression = match parse_primary_type_expression(ptokens) {
         Ok(type_expression) => type_expression,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -107,8 +105,9 @@ fn expect_hint_token(
         {
             Ok(())
         }
-        Some(token) => Err(FireError::new_positioned_message(
-            format!("{}, found {}", message, describe_token(&token.value)),
+        Some(token) => Err(syntax_error(
+            message,
+            format!("found {}", describe_token(&token.value)),
             token.position.clone(),
         )),
         None => Err(FireError::new_positioned_message(
@@ -203,8 +202,9 @@ fn parse_type_hint_alternative(
                 Some(FireToken::LeftParenthesis)
             ) =>
         {
-            Err(FireError::new_positioned_message(
-                "'map(K, V)' is not used: a type hint writes 'map[K -> V]'".to_string(),
+            Err(syntax_error(
+                "'map(K, V)' is not used",
+                "a type hint writes 'map[K -> V]'",
                 token.position.clone(),
             ))
         }
@@ -257,9 +257,9 @@ fn parse_primary_type_expression(
         FireToken::Vec => parse_builtin_type(ptokens, FireTypeExpression::Vector),
         FireToken::Map => parse_builtin_type(ptokens, FireTypeExpression::Map),
 
-        FireToken::LeftBracket => Err(FireError::new_positioned_message(
-            "'[T]' is not a type (it is a vector holding the type T): the vector type is 'vec' (a type hint can say 'vec[T]')"
-                .to_string(),
+        FireToken::LeftBracket => Err(syntax_error(
+            "'[T]' is not a type (it is a vector holding the type T)",
+            "the vector type is 'vec' (a type hint can say 'vec[T]')",
             token.position.clone(),
         )),
 
@@ -267,18 +267,14 @@ fn parse_primary_type_expression(
             let expression = match parse_custom_type_expression(ptokens) {
                 Ok(expression) => expression,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_type_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
             match reject_invalid_custom_type_tail(ptokens) {
                 Ok(_) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_type_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -345,9 +341,7 @@ fn parse_custom_type_expression(
     expression = match parse_custom_type_colon_chain(ptokens, expression) {
         Ok(v) => v,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -427,8 +421,9 @@ fn reject_invalid_custom_type_tail(
     };
 
     match &token.value {
-        FireToken::Dot => Err(FireError::new_positioned_message(
-            "'.' is not allowed in type expressions; use ':' for module type access".to_string(),
+        FireToken::Dot => Err(syntax_error(
+            "'.' is not allowed in type expressions",
+            "use ':' for module type access",
             token.position.clone(),
         )),
         FireToken::LeftParenthesis => Err(FireError::new_positioned_message(
@@ -501,9 +496,7 @@ fn parse_type_type_expression(
     let (fields, functions) = match parse_type_members(ptokens) {
         Ok(members) => members,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 

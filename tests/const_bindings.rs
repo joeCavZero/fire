@@ -26,8 +26,14 @@ fn assert_const_error(body: &str) {
     match run(body) {
         Ok(value) => panic!("expected {:?} to fail, got {:?}", body, value),
         Err(e) => {
-            let text = format!("{:?}", e);
-            assert!(text.contains("CannotMutateImmutable"), "{}", text);
+            let text = format!("{}", e);
+            // Assigning to a const name is a compile error; writing through a
+            // const reference is a runtime error.
+            assert!(
+                text.contains("CannotMutateImmutable") || text.contains("it is declared const"),
+                "{}",
+                text
+            );
         }
     }
 }
@@ -259,8 +265,14 @@ fn assert_program_const_error(source: &str) {
     match run_program(source) {
         Ok(value) => panic!("expected {:?} to fail, got {:?}", source, value),
         Err(e) => {
-            let text = format!("{:?}", e);
-            assert!(text.contains("CannotMutateImmutable"), "{}", text);
+            let text = format!("{}", e);
+            // Assigning to a const name is a compile error; writing through a
+            // const reference is a runtime error.
+            assert!(
+                text.contains("CannotMutateImmutable") || text.contains("it is declared const"),
+                "{}",
+                text
+            );
         }
     }
 }
@@ -410,7 +422,7 @@ fn const_assignment_error_names_the_binding() {
     match run("const total = 1; total = 2; return 0;") {
         Ok(value) => panic!("expected an error, got {:?}", value),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains("cannot assign to 'total'"), "{}", text);
         }
     }

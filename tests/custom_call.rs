@@ -67,7 +67,7 @@ fn assert_error(result: Result<FireCell, FireError>, needle: &str) {
     match result {
         Ok(value) => panic!("expected an error with {:?}, got {:?}", needle, value),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }

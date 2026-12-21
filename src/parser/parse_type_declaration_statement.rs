@@ -34,27 +34,21 @@ pub fn parse_type_declaration_statement(
     ) {
         Ok(name) => name,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let supers = match parse_type_supers(ptokens) {
         Ok(supers) => supers,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let (fields, functions) = match parse_type_members(ptokens) {
         Ok(members) => members,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -97,9 +91,7 @@ pub fn parse_type_supers(
         let super_expression = match parse_type_super_expression(ptokens) {
             Ok(expression) => expression,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_type_declaration_statement".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -197,9 +189,7 @@ fn parse_type_super_expression(
     let expression = match parse_expression(&mut super_tokens) {
         Ok(expression) => expression,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_declaration_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -291,9 +281,7 @@ pub fn parse_type_members(
                 let declaration = match parse_binded_declaration(ptokens) {
                     Ok(declaration) => declaration,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_type_declaration_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
 
@@ -313,10 +301,7 @@ pub fn parse_type_members(
                         match expect_semicolon(ptokens, what, position) {
                             Ok(()) => {}
                             Err(e) => {
-                                return Err(e.push(FireError::SyntaxError(
-                                    "failed while parsing parse_type_declaration_statement"
-                                        .to_string(),
-                                )));
+                                return Err(e);
                             }
                         }
                     }

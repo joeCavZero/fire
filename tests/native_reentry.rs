@@ -79,7 +79,7 @@ fn assert_division_by_zero(main: &str) {
     match run(main) {
         Ok(value) => panic!("expected {:?} to fail, got {:?}", main, value),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains("DivisionByZero"), "{}", text);
         }
     }

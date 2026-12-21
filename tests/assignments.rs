@@ -33,7 +33,7 @@ fn assert_error(result: Result<FireAST, FireError>, needle: &str) {
     match result {
         Ok(ast) => panic!("expected an error mentioning {:?}, got {:?}", needle, ast),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }
@@ -353,7 +353,7 @@ fn compound_assignment_needs_one_value_per_target() {
 fn assignment_errors() {
     assert_error(
         script("var a, b; a, b;"),
-        "expected '=' or a compound assignment after a list of targets, found ';'",
+        "expected '=' or a compound assignment after a list of targets: found ';'",
     );
     assert_error(script("var a; a, f() = 1, 2;"), "invalid assignment target");
     assert!(run("const c = 1; var a = 0; a, c = 1, 2; return a;").is_err());

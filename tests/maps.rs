@@ -24,7 +24,7 @@ fn assert_parse_error(source: &str, needle: &str) {
             source, needle, ast
         ),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }
@@ -61,7 +61,7 @@ fn assert_runtime_error(body: &str, needle: &str) {
             body, needle, value
         ),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(text.contains(needle), "expected {:?} in {}", needle, text);
         }
     }
@@ -108,7 +108,7 @@ fn objects_come_only_from_type_construction() {
 fn map_literal_syntax_errors() {
     assert_parse_error(
         "var m = {1 2};",
-        "expected '=' after a map key, found number '2': write entries as {key = value}",
+        "expected '=' after a map key: found number '2'; write entries as {key = value}",
     );
     assert_parse_error(
         "var m = {1 = 2 3 = 4};",

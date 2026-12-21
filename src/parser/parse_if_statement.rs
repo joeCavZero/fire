@@ -27,9 +27,7 @@ pub fn parse_if_statement(
     let condition = match parse_expression(ptokens) {
         Ok(expression) => expression,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_if_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -54,9 +52,7 @@ pub fn parse_if_statement(
     let then_statement = match parse_block_statement(ptokens) {
         Ok(statement) => statement,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_if_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -112,9 +108,7 @@ pub fn parse_if_statement(
             let else_if_statement = match parse_if_statement(ptokens) {
                 Ok(statement) => statement,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_if_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -123,9 +117,7 @@ pub fn parse_if_statement(
             let else_statement = match parse_block_statement(ptokens) {
                 Ok(statement) => statement,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_if_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 

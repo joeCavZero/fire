@@ -34,9 +34,7 @@ pub fn generate_operation_value(
     match generate_statements(env, &mut context, body) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_operation".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -67,27 +65,21 @@ pub fn generate_operation_call(
     match generate_expression(env, context, operation) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_operation".to_string(),
-            )));
+            return Err(e);
         }
     }
 
     match generate_expression(env, context, left) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_operation".to_string(),
-            )));
+            return Err(e);
         }
     }
 
     match generate_expression(env, context, right) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_operation".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -106,9 +98,7 @@ pub fn generate_local_operation_declaration(
     let value = match generate_operation_declaration_value(env, context, declaration) {
         Ok(value) => value,
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_operation".to_string(),
-            )));
+            return Err(e);
         }
     };
 

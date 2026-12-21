@@ -47,9 +47,7 @@ pub fn parse_map_literal(
         let key = match parse_expression(ptokens) {
             Ok(key) => key,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing a map key".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -57,9 +55,10 @@ pub fn parse_map_literal(
             Some(token) => match &token.value {
                 FireToken::Equals => {}
                 other => {
-                    return Err(FireError::new_positioned_message(
+                    return Err(syntax_error(
+                        "expected '=' after a map key",
                         format!(
-                            "expected '=' after a map key, found {}: write entries as {{key = value}}",
+                            "found {}; write entries as {{key = value}}",
                             describe_token(other)
                         ),
                         token.position.clone(),
@@ -67,8 +66,9 @@ pub fn parse_map_literal(
                 }
             },
             None => {
-                return Err(FireError::new_positioned_message(
-                    "expected '=' after a map key: write entries as {key = value}".to_string(),
+                return Err(syntax_error(
+                    "expected '=' after a map key",
+                    "write entries as {key = value}",
                     key.position.clone(),
                 ));
             }
@@ -77,9 +77,7 @@ pub fn parse_map_literal(
         let value = match parse_expression(ptokens) {
             Ok(value) => value,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing a map value".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -90,11 +88,9 @@ pub fn parse_map_literal(
                 FireToken::Comma => {}
                 FireToken::RightCurlyBrace => break,
                 other => {
-                    return Err(FireError::new_positioned_message(
-                        format!(
-                            "expected ',' or '}}' after a map entry, found {}",
-                            describe_token(other)
-                        ),
+                    return Err(syntax_error(
+                        "expected ',' or '}' after a map entry",
+                        format!("found {}", describe_token(other)),
                         token.position.clone(),
                     ));
                 }

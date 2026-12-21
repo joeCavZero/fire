@@ -30,7 +30,7 @@ fn assert_error(result: Result<FireAST, FireError>, needle: &str) -> String {
     match result {
         Ok(ast) => panic!("expected an error mentioning {:?}, got {:?}", needle, ast),
         Err(e) => {
-            let text = format!("{:?}", e);
+            let text = format!("{}", e);
             assert!(
                 text.contains(needle),
                 "expected error to mention {:?}, got {}",
@@ -173,7 +173,7 @@ fn missing_semicolon_before_closing_brace_is_an_error() {
         "missing ';' after return statement: expected ';', found '}'",
     );
     // Points at the line of the unterminated statement, not at the '}'.
-    assert!(text.contains("line: 2"), "{}", text);
+    assert!(text.starts_with("2:"), "{}", text);
 }
 
 #[test]

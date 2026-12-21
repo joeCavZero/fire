@@ -49,9 +49,10 @@ pub fn parse_for_statement(
     match &open_token.value {
         FireToken::LeftParenthesis => {}
         other => {
-            return Err(FireError::new_positioned_message(
+            return Err(syntax_error(
+                "expected '(' or 'each' after 'for'",
                 format!(
-                    "expected '(' or 'each' after 'for', found {}: write 'for (init; condition; step) {{ }}' or 'for each v in values {{ }}'",
+                    "found {}; write 'for (init; condition; step) {{ }}' or 'for each v in values {{ }}'",
                     describe_token(other)
                 ),
                 open_token.position.clone(),
@@ -76,9 +77,7 @@ pub fn parse_for_statement(
                 let statement = match parse_initializer(ptokens) {
                     Ok(statement) => statement,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_for_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
 
@@ -90,9 +89,7 @@ pub fn parse_for_statement(
                 match expect_semicolon(ptokens, "for initializer", position) {
                     Ok(()) => {}
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_for_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 }
 
@@ -119,9 +116,7 @@ pub fn parse_for_statement(
                 let expression = match parse_expression(ptokens) {
                     Ok(expression) => expression,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_for_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
 
@@ -133,9 +128,7 @@ pub fn parse_for_statement(
                 match expect_semicolon(ptokens, "for condition", position) {
                     Ok(()) => {}
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_for_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 }
 
@@ -156,9 +149,7 @@ pub fn parse_for_statement(
             _ => match parse_expression_statement(ptokens) {
                 Ok(statement) => Some(Box::new(statement)),
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_for_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             },
         },
@@ -202,18 +193,14 @@ pub fn parse_for_statement(
     let body_statement = match parse_block_statement(ptokens) {
         Ok(statement) => statement,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_for_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let body = match block_statements(body_statement, "expected for body".to_string()) {
         Ok(body) => body,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_for_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -242,11 +229,9 @@ fn parse_for_each_name(
     let token = match ptokens.next() {
         Some(token) => token,
         None => {
-            return Err(FireError::new_positioned_message(
-                format!(
-                    "expected a loop variable after 'for each': {}",
-                    FOR_EACH_SHAPE
-                ),
+            return Err(syntax_error(
+                "expected a loop variable after 'for each'",
+                FOR_EACH_SHAPE,
                 position,
             ));
         }
@@ -258,12 +243,9 @@ fn parse_for_each_name(
             position: token.position.clone(),
         },
         other => {
-            return Err(FireError::new_positioned_message(
-                format!(
-                    "expected a loop variable name, found {}: {}",
-                    describe_token(other),
-                    FOR_EACH_SHAPE
-                ),
+            return Err(syntax_error(
+                "expected a loop variable name",
+                format!("found {}; {}", describe_token(other), FOR_EACH_SHAPE),
                 token.position.clone(),
             ));
         }
@@ -277,9 +259,7 @@ fn parse_for_each_name(
         match parse_type_hint(ptokens) {
             Ok(type_hint) => Some(type_hint),
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing a for each type hint".to_string(),
-                )));
+                return Err(e);
             }
         }
     } else {
@@ -305,8 +285,9 @@ fn parse_for_each_rest(
         let token = match ptokens.next() {
             Some(token) => token,
             None => {
-                return Err(FireError::new_positioned_message(
-                    format!("expected 'in' after the loop variables: {}", FOR_EACH_SHAPE),
+                return Err(syntax_error(
+                    "expected 'in' after the loop variables",
+                    FOR_EACH_SHAPE,
                     for_position,
                 ));
             }
@@ -315,23 +296,18 @@ fn parse_for_each_rest(
         match &token.value {
             FireToken::Comma => {
                 if names.len() == 2 {
-                    return Err(FireError::new_positioned_message(
-                        format!(
-                            "'for each' takes one or two variables (value, or position and value): {}",
-                            FOR_EACH_SHAPE
-                        ),
+                    return Err(syntax_error(
+                        "'for each' takes one or two variables (value, or position and value)",
+                        FOR_EACH_SHAPE,
                         token.position.clone(),
                     ));
                 }
             }
             value if is_contextual_word(value, "in") => break,
             other => {
-                return Err(FireError::new_positioned_message(
-                    format!(
-                        "expected 'in' after the loop variables, found {}: {}",
-                        describe_token(other),
-                        FOR_EACH_SHAPE
-                    ),
+                return Err(syntax_error(
+                    "expected 'in' after the loop variables",
+                    format!("found {}; {}", describe_token(other), FOR_EACH_SHAPE),
                     token.position.clone(),
                 ));
             }
@@ -341,27 +317,21 @@ fn parse_for_each_rest(
     let iterable = match parse_expression(ptokens) {
         Ok(expression) => expression,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing the for each iterable".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let body_statement = match parse_block_statement(ptokens) {
         Ok(statement) => statement,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_for_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let body = match block_statements(body_statement, "expected for each body".to_string()) {
         Ok(body) => body,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_for_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 

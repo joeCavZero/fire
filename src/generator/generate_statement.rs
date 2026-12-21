@@ -12,9 +12,7 @@ pub fn generate_statements(
         match generate_statement(env, context, statement) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_statement".to_string(),
-                )));
+                return Err(e);
             }
         }
     }
@@ -56,9 +54,7 @@ pub fn generate_statement(
                 Some(value) => match generate_expression(env, context, value) {
                     Ok(()) => {}
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_statement".to_string(),
-                        )));
+                        return Err(e);
                     }
                 },
                 None => {
@@ -81,9 +77,7 @@ pub fn generate_statement(
             match generate_expression(env, context, expression) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -167,9 +161,7 @@ pub fn generate_if_statement(
     match generate_expression(env, context, &statement.condition) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_statement".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -178,9 +170,7 @@ pub fn generate_if_statement(
     match generate_scoped_statements(env, context, &statement.then_branch) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_statement".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -193,9 +183,7 @@ pub fn generate_if_statement(
             match generate_scoped_statements(env, context, else_branch) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_statement".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -223,9 +211,7 @@ pub fn generate_match_statement(
     match generate_expression(env, context, &statement.value) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_statement".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -242,9 +228,7 @@ pub fn generate_match_statement(
         match generate_expression(env, context, &arm.pattern) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_statement".to_string(),
-                )));
+                return Err(e);
             }
         }
 
@@ -255,9 +239,7 @@ pub fn generate_match_statement(
         match generate_scoped_statements(env, context, &arm.body) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_statement".to_string(),
-                )));
+                return Err(e);
             }
         }
 
@@ -272,9 +254,7 @@ pub fn generate_match_statement(
         Some(body) => match generate_scoped_statements(env, context, body) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_statement".to_string(),
-                )));
+                return Err(e);
             }
         },
         None => {}

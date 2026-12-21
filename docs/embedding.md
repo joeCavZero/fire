@@ -34,6 +34,12 @@ never reaches a hook.
 Compound assignments (`+=`, ...) and `x++` / `x--` go through the same hooks
 as the operator they stand for.
 
+## Compile errors
+
+Loading a source that does not compile returns diagnostics (message, detail,
+source id, line, column and span), one per syntax error. See
+[errors.md](errors.md).
+
 ## Calling Fire code from a native function
 
 A native function can call a Fire function (or any callable value) back with

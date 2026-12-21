@@ -37,9 +37,7 @@ fn parse_expression_bp(
     let mut left = match parse_prefix_expression(ptokens, statement_level) {
         Ok(expr) => expr,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -80,20 +78,12 @@ fn parse_expression_bp(
 
             let operation = match parse_infix_operation_expression(ptokens) {
                 Ok(operation) => operation,
-                Err(e) => {
-                    return Err(e.push(infix_operation_hint(&operation_token)).push(
-                        FireError::SyntaxError("failed while parsing parse_expression".to_string()),
-                    ));
-                }
+                Err(e) => return Err(infix_operation_hint(&operation_token, e)),
             };
 
             let right = match parse_expression_bp(ptokens, operation_bp + 1, statement_level) {
                 Ok(expression) => expression,
-                Err(e) => {
-                    return Err(e.push(infix_operation_hint(&operation_token)).push(
-                        FireError::SyntaxError("failed while parsing parse_expression".to_string()),
-                    ));
-                }
+                Err(e) => return Err(infix_operation_hint(&operation_token, e)),
             };
 
             let position = left.position.clone();
@@ -141,9 +131,7 @@ fn parse_expression_bp(
             let target = match parse_conversion_target(ptokens, &operator_token) {
                 Ok(target) => target,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -164,9 +152,7 @@ fn parse_expression_bp(
         let right = match parse_expression_bp(ptokens, right_bp, statement_level) {
             Ok(expr) => expr,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_expression".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -183,9 +169,7 @@ fn parse_expression_bp(
             {
                 Ok(chain) => chain,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -217,14 +201,15 @@ fn parse_prefix_expression(
     };
 
     match &token.value {
-        FireToken::DoublePlus => Err(FireError::new_positioned_message(
-            "'++' is not a prefix operator: write the statement 'x++;'".to_string(),
+        FireToken::DoublePlus => Err(syntax_error(
+            "'++' is not a prefix operator",
+            "write the statement 'x++;'",
             token.position.clone(),
         )),
 
-        FireToken::DoubleMinus => Err(FireError::new_positioned_message(
-            "'--' is not a prefix operator: write the statement 'x--;', or '-(-x)' for a double negation"
-                .to_string(),
+        FireToken::DoubleMinus => Err(syntax_error(
+            "'--' is not a prefix operator",
+            "write the statement 'x--;', or '-(-x)' for a double negation",
             token.position.clone(),
         )),
 
@@ -234,9 +219,7 @@ fn parse_prefix_expression(
             let value = match parse_expression_bp(ptokens, UNARY_OPERAND_BP, statement_level) {
                 Ok(expr) => expr,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -255,9 +238,7 @@ fn parse_prefix_expression(
             let value = match parse_expression_bp(ptokens, UNARY_OPERAND_BP, statement_level) {
                 Ok(expr) => expr,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -276,9 +257,7 @@ fn parse_prefix_expression(
             let value = match parse_try_call(ptokens, token) {
                 Ok(expression) => expression,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -298,9 +277,7 @@ fn parse_prefix_expression(
                 match parse_prefix_expression(ptokens, false) {
                     Ok(expression) => Some(Box::new(expression)),
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_expression".to_string(),
-                        )));
+                        return Err(e);
                     }
                 }
             } else {
@@ -334,8 +311,9 @@ fn parse_try_call(
     let value_position = match ptokens.peek() {
         Some(token) => token.position.clone(),
         None => {
-            return Err(FireError::new_positioned_message(
-                format!("{}, found the end of the source", TRY_CALL_MESSAGE),
+            return Err(syntax_error(
+                TRY_CALL_MESSAGE,
+                "found end of input",
                 try_token.position.clone(),
             ));
         }
@@ -344,10 +322,11 @@ fn parse_try_call(
     let value = match parse_postfix_expression(ptokens) {
         Ok(value) => value,
         Err(e) => {
-            return Err(e.push(FireError::new_positioned_message(
-                TRY_CALL_MESSAGE.to_string(),
-                value_position,
-            )));
+            return Err(FireError::syntax(
+                TRY_CALL_MESSAGE,
+                cause_text(e),
+                Some(value_position),
+            ));
         }
     };
 
@@ -362,12 +341,12 @@ fn parse_try_call(
     if let Some(operation_token) = operation_token {
         let operation = match parse_infix_operation_expression(ptokens) {
             Ok(operation) => operation,
-            Err(e) => return Err(e.push(infix_operation_hint(&operation_token))),
+            Err(e) => return Err(infix_operation_hint(&operation_token, e)),
         };
 
         let right = match parse_postfix_expression(ptokens) {
             Ok(right) => right,
-            Err(e) => return Err(e.push(infix_operation_hint(&operation_token))),
+            Err(e) => return Err(infix_operation_hint(&operation_token, e)),
         };
 
         let position = value.position.clone();
@@ -397,9 +376,7 @@ fn parse_postfix_expression(
     let mut expr = match parse_primary_expression(ptokens) {
         Ok(expr) => expr,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -423,9 +400,7 @@ fn parse_postfix_expression(
                 expr = match parse_func_call_expression(ptokens, expr) {
                     Ok(expression) => expression,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_expression".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
             }
@@ -434,9 +409,7 @@ fn parse_postfix_expression(
                 expr = match parse_dot_expression(ptokens, expr) {
                     Ok(expression) => expression,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_expression".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
             }
@@ -445,9 +418,7 @@ fn parse_postfix_expression(
                 expr = match parse_colon_func_call_expression(ptokens, expr) {
                     Ok(expression) => expression,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_expression".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
             }
@@ -469,9 +440,7 @@ fn parse_postfix_expression(
                 expr = match parse_index_expression(ptokens, expr) {
                     Ok(expression) => expression,
                     Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_expression".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
             }
@@ -605,9 +574,7 @@ fn parse_primary_expression(
             let expr = match parse_expression(ptokens) {
                 Ok(expr) => expr,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -697,9 +664,7 @@ fn parse_type_value_expression(
     let type_expression = match parse_type_expression(ptokens) {
         Ok(type_expression) => type_expression,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing type value expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -792,9 +757,10 @@ fn equality_chain_error(ptokens: &mut FirePeekablePositionedToken) -> Option<Fir
         _ => return None,
     }
 
-    Some(FireError::new_positioned_message(
+    Some(syntax_error(
+        "equality comparisons do not chain",
         format!(
-            "{} cannot follow another '==' or '!=': equality comparisons do not chain. Write '(a == b) == c' to compare the result, or 'a == b & b == c' to compare all three",
+            "{} cannot follow another '==' or '!='. Write '(a == b) == c' to compare the result, or 'a == b & b == c' to compare all three",
             describe_token(&token.value)
         ),
         token.position.clone(),
@@ -878,9 +844,7 @@ fn parse_func_call_expression(
     let args = match parse_function_params(ptokens) {
         Ok(args) => args,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -911,9 +875,7 @@ fn parse_dot_expression(
     ) {
         Ok(name) => name,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -930,9 +892,7 @@ fn parse_dot_expression(
         let args = match parse_function_params(ptokens) {
             Ok(args) => args,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_expression".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -988,9 +948,7 @@ fn parse_colon_func_call_expression(
         let fields = match parse_object_fields(ptokens, open_token.position.clone()) {
             Ok(fields) => fields,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_expression".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -1012,9 +970,7 @@ fn parse_colon_func_call_expression(
     ) {
         Ok(name) => name,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -1042,9 +998,7 @@ fn parse_colon_func_call_expression(
     let args = match parse_function_params(ptokens) {
         Ok(args) => args,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -1090,9 +1044,7 @@ fn parse_index_expression(
     let index = match parse_expression(ptokens) {
         Ok(expression) => expression,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_expression".to_string(),
-            )));
+            return Err(e);
         }
     };
 
@@ -1191,9 +1143,7 @@ fn parse_infix_operation_expression(
         ) {
             Ok(part) => part,
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_expression".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -1213,16 +1163,28 @@ fn parse_infix_operation_expression(
 
 /// Context added when the operands of an infix operation fail to parse: the
 /// usual cause is a missing ';' before a statement that starts with an identifier.
-fn infix_operation_hint(operation_token: &FirePositionedToken) -> FireError {
+/// The error for an infix operation (`left op right`) whose operation or
+/// right operand failed to parse. The usual cause is a missing `;` before an
+/// identifier, so the message says so; the original error becomes the detail.
+fn infix_operation_hint(operation_token: &FirePositionedToken, cause: FireError) -> FireError {
     let what = describe_token(&operation_token.value);
 
-    FireError::new_positioned_message(
+    FireError::syntax(
         format!(
             "{} after an expression is read as an infix operation; if it starts a new statement, add ';' before it",
             what
         ),
-        operation_token.position.clone(),
+        cause_text(cause),
+        Some(operation_token.position.clone()),
     )
+}
+
+/// The text of a nested syntax error, used as the detail of the error that
+/// explains it.
+fn cause_text(cause: FireError) -> Option<String> {
+    FireDiagnostic::collect(FireDiagnosticKind::Syntax, cause)
+        .first()
+        .map(|diagnostic| diagnostic.text())
 }
 
 pub fn is_increment_token(token: &FireToken) -> bool {
@@ -1252,10 +1214,11 @@ fn parse_conversion_target(
     let target = match parse_type_expression(ptokens) {
         Ok(target) => target,
         Err(e) => {
-            return Err(e.push(FireError::new_positioned_message(
-                "expected a type after 'as'".to_string(),
-                as_token.position.clone(),
-            )));
+            return Err(FireError::syntax(
+                "expected a type after 'as'",
+                cause_text(e),
+                Some(as_token.position.clone()),
+            ));
         }
     };
 
@@ -1272,9 +1235,9 @@ fn parse_conversion_target(
         };
 
         if followed_by_type {
-            return Err(FireError::new_positioned_message(
-                "a conversion target is written without 'type': use 'value as T', not 'value as type T'"
-                    .to_string(),
+            return Err(syntax_error(
+                "a conversion target is written without 'type'",
+                "use 'value as T', not 'value as type T'",
                 target.position.clone(),
             ));
         }

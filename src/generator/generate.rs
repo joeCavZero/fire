@@ -16,14 +16,19 @@ pub fn generate_ast(env: &mut FireEnv, ast: &FireAST) -> Result<FireUnit, FireEr
     generate_ast_using(env, ast, &using_unit)
 }
 
+/// Generates the bytecode of `ast`. Errors are returned as semantic
+/// diagnostics (`FireError::Diagnostic`, or `FireError::Diagnostics` when
+/// there are several).
 pub fn generate_ast_using(
     env: &mut FireEnv,
     ast: &FireAST,
     using_unit: &FireUnit,
 ) -> Result<FireUnit, FireError> {
-    match ast {
+    let result = match ast {
         FireAST::Script(statements) => generate_script_using(env, statements, using_unit),
 
         FireAST::Program(declarations) => generate_program_using(env, declarations, using_unit),
-    }
+    };
+
+    result.map_err(|e| FireDiagnostic::into_error(FireDiagnosticKind::Semantic, e))
 }

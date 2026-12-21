@@ -15,9 +15,7 @@ pub fn generate_expression(
             match generate_expression(env, context, value) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -46,9 +44,7 @@ pub fn generate_expression(
             match generate_expression(env, context, left) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -79,9 +75,7 @@ pub fn generate_expression(
                     match generate_expression(env, context, right) {
                         Ok(()) => {}
                         Err(e) => {
-                            return Err(e.push(FireError::InvalidState(
-                                "failed while generating generate_expression".to_string(),
-                            )));
+                            return Err(e);
                         }
                     };
 
@@ -92,9 +86,7 @@ pub fn generate_expression(
                     match generate_expression(env, context, right) {
                         Ok(()) => {}
                         Err(e) => {
-                            return Err(e.push(FireError::InvalidState(
-                                "failed while generating generate_expression".to_string(),
-                            )));
+                            return Err(e);
                         }
                     };
                     generate_binary_operator(context, operator, expression.position.clone());
@@ -126,9 +118,7 @@ pub fn generate_expression(
             match generate_expression(env, context, &attribute.object) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             let name = env.ensure_pooled_name_ptr(attribute.name.value.clone());
@@ -142,9 +132,7 @@ pub fn generate_expression(
             match generate_expression(env, context, &member.object) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_expression".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
             let name = env.ensure_pooled_name_ptr(member.name.value.clone());
@@ -217,9 +205,7 @@ pub fn generate_comparison_chain(
         match generate_expression(env, context, operand) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating comparison chain".to_string(),
-                )));
+                return Err(e);
             }
         }
 
@@ -256,9 +242,7 @@ pub fn generate_method_call(
         Ok(()) => {}
 
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating method call object".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -275,9 +259,7 @@ pub fn generate_method_call(
             Ok(()) => {}
 
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating method call arg".to_string(),
-                )));
+                return Err(e);
             }
         }
     }
@@ -296,9 +278,7 @@ pub fn generate_object_construction(
     match generate_expression(env, context, &construction.object_type) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_expression".to_string(),
-            )));
+            return Err(e);
         }
     }
 
@@ -310,9 +290,7 @@ pub fn generate_object_construction(
         match generate_expression(env, context, &field.value) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_expression".to_string(),
-                )));
+                return Err(e);
             }
         }
 
@@ -337,18 +315,14 @@ pub fn generate_try_expression(
             match generate_expression(env, context, &call.function) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating try function call".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
             let variadic_index = match generate_function_call_args(env, context, &call.args) {
                 Ok(value) => value,
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating try function call args".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -375,9 +349,7 @@ pub fn generate_try_expression(
             match generate_expression(env, context, &call.object) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating try method call object".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -395,9 +367,7 @@ pub fn generate_try_expression(
             let variadic_index = match generate_function_call_args(env, context, &call.args) {
                 Ok(value) => value,
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating try method call args".to_string(),
-                    )));
+                    return Err(e);
                 }
             };
 
@@ -426,27 +396,21 @@ pub fn generate_try_expression(
             match generate_expression(env, context, operation) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating try operation call operation".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
             match generate_expression(env, context, left) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating try operation call left".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
             match generate_expression(env, context, right) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating try operation call right".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
 
@@ -470,9 +434,7 @@ pub fn generate_try_expression(
         Some(elsing) => match generate_expression(env, context, elsing) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating try else expression".to_string(),
-                )));
+                return Err(e);
             }
         },
 
@@ -496,18 +458,14 @@ pub fn generate_index_expression(
     match generate_expression(env, context, &index.object) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_expression".to_string(),
-            )));
+            return Err(e);
         }
     }
 
     match generate_expression(env, context, &index.index) {
         Ok(()) => {}
         Err(e) => {
-            return Err(e.push(FireError::InvalidState(
-                "failed while generating generate_expression".to_string(),
-            )));
+            return Err(e);
         }
     }
 

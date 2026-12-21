@@ -44,9 +44,7 @@ pub fn generate_literal(
             ) {
                 Ok(value) => FireValue::Box(value),
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_literal".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
         }
@@ -62,9 +60,7 @@ pub fn generate_literal(
             ) {
                 Ok(value) => FireValue::Box(value),
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_literal".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
         }
@@ -100,9 +96,7 @@ pub fn generate_map_literal(
             match generate_expression(env, context, expression) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating a map literal".to_string(),
-                    )));
+                    return Err(e);
                 }
             }
         }
@@ -123,9 +117,7 @@ pub fn generate_type_literal_after_base(
         match generate_expression(env, context, super_type) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_literal".to_string(),
-                )));
+                return Err(e);
             }
         }
     }
@@ -146,9 +138,7 @@ pub fn generate_type_literal_after_base(
             Some(value) => match generate_expression(env, context, value) {
                 Ok(()) => {}
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_literal".to_string(),
-                    )));
+                    return Err(e);
                 }
             },
             None => context.push_const_and_const_instruction(
@@ -177,9 +167,7 @@ pub fn generate_type_literal_after_base(
         let value = match generate_function_declaration_value(env, context, function) {
             Ok(value) => value,
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_literal".to_string(),
-                )));
+                return Err(e);
             }
         };
 
@@ -209,9 +197,7 @@ pub fn generate_vector_literal(
         match generate_expression(env, context, value) {
             Ok(()) => {}
             Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_literal".to_string(),
-                )));
+                return Err(e);
             }
         };
     }
@@ -264,9 +250,7 @@ pub fn generate_module_literal(
                 let value = match generate_function_declaration_value(env, context, declaration) {
                     Ok(v) => v,
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_literal".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
                 context.push_const_and_const_instruction(
@@ -280,9 +264,7 @@ pub fn generate_module_literal(
                 Some(value) => match generate_type_expression(env, context, value) {
                     Ok(()) => {}
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_literal".to_string(),
-                        )));
+                        return Err(e);
                     }
                 },
                 None => {
@@ -295,9 +277,7 @@ pub fn generate_module_literal(
                     match generate_type_literal(env, context, &literal, member_pos.clone()) {
                         Ok(()) => {}
                         Err(e) => {
-                            return Err(e.push(FireError::InvalidState(
-                                "failed while generating generate_literal".to_string(),
-                            )));
+                            return Err(e);
                         }
                     };
                 }
@@ -307,9 +287,7 @@ pub fn generate_module_literal(
                 match generate_module_declaration_value(env, context, declaration) {
                     Ok(()) => {}
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_literal".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
             }
@@ -318,9 +296,7 @@ pub fn generate_module_literal(
                 let value = match generate_operation_declaration_value(env, context, declaration) {
                     Ok(v) => v,
                     Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_literal".to_string(),
-                        )));
+                        return Err(e);
                     }
                 };
                 context.push_const_and_const_instruction(

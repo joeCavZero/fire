@@ -29,18 +29,14 @@ pub fn parse_loop_statement(
     let body_statement = match parse_block_statement(ptokens) {
         Ok(statement) => statement,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_loop_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 
     let body = match block_statements(body_statement, "expected loop body".to_string()) {
         Ok(body) => body,
         Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_loop_statement".to_string(),
-            )));
+            return Err(e);
         }
     };
 

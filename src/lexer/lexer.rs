@@ -7,17 +7,27 @@ pub enum LexerCallbackResponse {
     String(String),
 }
 
+/// Splits `source` into tokens. `id` is the source id every position (and
+/// every diagnostic) carries. On failure, returns the first lexical error as a
+/// single `FireError::Diagnostic`.
 pub fn lex_source(source: String, id: usize) -> Result<Vec<FirePositionedToken>, FireError> {
     let mut ptokens: Vec<FirePositionedToken> = Vec::new();
     let mut err_to_return: Option<FireError> = None;
-    lex_source_fn(source, |res, line, column| {
-        let pos = FirePosition::new(id, line, column);
+    lex_source_fn(source, |res, line, column, length| {
+        let pos = FirePosition::new(id, line, column).with_length(length);
 
         match res {
             LexerCallbackResponse::Token(t) => {
                 match FirePositioned::<FireToken>::from_string(t, pos.clone()) {
                     Ok(ptk) => ptokens.push(ptk),
-                    Err(e) => err_to_return = Some(FireError::new_positioned_error(e, pos.clone())),
+                    Err(e) => {
+                        if err_to_return.is_none() {
+                            err_to_return = Some(FireDiagnostic::into_error(
+                                FireDiagnosticKind::Lexical,
+                                FireError::new_positioned_error(e, pos.clone()),
+                            ));
+                        }
+                    }
                 }
             }
             LexerCallbackResponse::String(s) => {
@@ -33,7 +43,7 @@ pub fn lex_source(source: String, id: usize) -> Result<Vec<FirePositionedToken>,
 
 fn lex_source_fn<F>(source: String, mut f: F)
 where
-    F: FnMut(LexerCallbackResponse, usize, Option<usize>),
+    F: FnMut(LexerCallbackResponse, usize, Option<usize>, Option<usize>),
 {
     let mut special_tokens = vec![
         "=", ".", "..", "...", ":", ";", ",", "(", ")", "{", "}", "[", "]", "<", ">", "<=", ">=",
@@ -212,6 +222,7 @@ where
                     LexerCallbackResponse::String(content),
                     start_line,
                     start_col,
+                    single_line_length(consumed),
                 );
 
                 i = end;
@@ -234,6 +245,7 @@ where
                     LexerCallbackResponse::String(content),
                     start_line,
                     start_col,
+                    single_line_length(consumed),
                 );
                 break;
             }
@@ -247,7 +259,12 @@ where
                     } else {
                         actual_column
                     };
-                    f(LexerCallbackResponse::Token(num.clone()), actual_line, col);
+                    f(
+                        LexerCallbackResponse::Token(num.clone()),
+                        actual_line,
+                        col,
+                        Some(num.chars().count()),
+                    );
 
                     i += consumed;
                     bump_col(&mut actual_column, num.chars().count());
@@ -276,6 +293,7 @@ where
                 LexerCallbackResponse::Token(tok.to_string()),
                 actual_line,
                 col,
+                Some(tok.chars().count()),
             );
 
             i += tok.len();
@@ -399,7 +417,7 @@ fn flush_token<F>(
     actual_line: usize,
     f: &mut F,
 ) where
-    F: FnMut(LexerCallbackResponse, usize, Option<usize>),
+    F: FnMut(LexerCallbackResponse, usize, Option<usize>, Option<usize>),
 {
     if token_acc.is_empty() {
         return;
@@ -410,7 +428,22 @@ fn flush_token<F>(
         token_start_column
     };
     let tok = std::mem::take(token_acc);
-    f(LexerCallbackResponse::Token(tok), actual_line, col);
+    let length = tok.chars().count();
+    f(
+        LexerCallbackResponse::Token(tok),
+        actual_line,
+        col,
+        Some(length),
+    );
+}
+
+/// The number of characters of `text` when it fits on one line.
+fn single_line_length(text: &str) -> Option<usize> {
+    if text.contains('\n') {
+        None
+    } else {
+        Some(text.chars().count())
+    }
 }
 fn unescape_string(s: &str, escape: char) -> String {
     let mut out = String::new();

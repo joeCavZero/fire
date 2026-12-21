@@ -1,4 +1,5 @@
 use crate::core::cell::*;
+use crate::core::diagnostic::*;
 use crate::core::instruction::*;
 use crate::core::position::*;
 use crate::core::typing::*;
@@ -8,6 +9,13 @@ use crate::lexer::token::*;
 
 #[derive(Debug, Clone)]
 pub enum FireError {
+    /// One compile-time error (every lexer and parser error, and a single
+    /// generator error), ready for a host to render.
+    Diagnostic(FireDiagnostic),
+
+    /// Several independent compile-time errors, without duplicates.
+    Diagnostics(Vec<FireDiagnostic>),
+
     Stack(Vec<FireError>),
 
     Position(FirePosition),
@@ -262,6 +270,45 @@ pub enum FireError {
 }
 
 impl FireError {
+    /// A syntax error: a short `message`, what was expected and found in
+    /// `detail`, and where.
+    pub fn syntax(
+        message: impl Into<String>,
+        detail: Option<String>,
+        position: Option<FirePosition>,
+    ) -> Self {
+        Self::Diagnostic(FireDiagnostic::new(
+            FireDiagnosticKind::Syntax,
+            message,
+            detail,
+            position,
+        ))
+    }
+
+    /// A semantic (generator) error with an explanation in `detail`.
+    pub fn semantic(
+        message: impl Into<String>,
+        detail: Option<String>,
+        position: Option<FirePosition>,
+    ) -> Self {
+        Self::Diagnostic(FireDiagnostic::new(
+            FireDiagnosticKind::Semantic,
+            message,
+            detail,
+            position,
+        ))
+    }
+
+    /// The compile-time diagnostics this error carries: one for
+    /// `Diagnostic`, all of them for `Diagnostics`, none for a runtime error.
+    pub fn diagnostics(&self) -> &[FireDiagnostic] {
+        match self {
+            Self::Diagnostic(diagnostic) => std::slice::from_ref(diagnostic),
+            Self::Diagnostics(diagnostics) => diagnostics,
+            _ => &[],
+        }
+    }
+
     pub fn push(self, e: FireError) -> Self {
         match self {
             Self::Stack(mut s) => {
@@ -322,7 +369,36 @@ impl FireError {
                 },
             ) => left_error.equals(right_error) && left_position.equals(right_position),
 
+            (Self::Diagnostic(left), Self::Diagnostic(right)) => left.same_as(right),
+
+            (Self::Diagnostics(left), Self::Diagnostics(right)) => {
+                left.len() == right.len()
+                    && left.iter().zip(right.iter()).all(|(a, b)| a.same_as(b))
+            }
+
             _ => false,
         }
     }
 }
+
+impl std::fmt::Display for FireError {
+    /// Diagnostics as `line:column: message: detail`, one per line; other
+    /// errors with their Rust representation.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Diagnostic(diagnostic) => write!(f, "{}", diagnostic),
+            Self::Diagnostics(diagnostics) => {
+                for (i, diagnostic) in diagnostics.iter().enumerate() {
+                    if i > 0 {
+                        writeln!(f)?;
+                    }
+                    write!(f, "{}", diagnostic)?;
+                }
+                Ok(())
+            }
+            other => write!(f, "{:?}", other),
+        }
+    }
+}
+
+impl std::error::Error for FireError {}

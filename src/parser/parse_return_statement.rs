@@ -2,6 +2,7 @@ use crate::core::*;
 use crate::lexer::*;
 use crate::parser::parse_expression::*;
 use crate::parser::parser::*;
+use crate::parser::parser_utils::*;
 
 pub fn parse_return_statement(
     ptokens: &mut FirePeekablePositionedToken,
@@ -37,9 +38,7 @@ pub fn parse_return_statement(
         match parse_expression(ptokens) {
             Ok(expression) => Some(expression),
             Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_return_statement".to_string(),
-                )));
+                return Err(e);
             }
         }
     } else {
@@ -49,9 +48,9 @@ pub fn parse_return_statement(
     // Functions return a single value: `return a, b;` is not a tuple.
     if let Some(comma) = ptokens.peek() {
         if let FireToken::Comma = &comma.value {
-            return Err(FireError::new_positioned_message(
-                "a function returns a single value: 'return a, b;' is not allowed (return a vector or an object instead)"
-                    .to_string(),
+            return Err(syntax_error(
+                "a function returns a single value",
+                "'return a, b;' is not allowed (return a vector or an object instead)",
                 comma.position.clone(),
             ));
         }
