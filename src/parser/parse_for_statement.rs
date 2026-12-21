@@ -53,8 +53,15 @@ pub fn parse_for_statement(
                 ptokens.next();
                 None
             }
-            FireToken::Const | FireToken::Var => {
-                let statement = match parse_declaration_statement(ptokens) {
+            _ => {
+                let parse_initializer = match &token.value {
+                    FireToken::Const | FireToken::Var => parse_declaration_statement,
+                    _ => parse_expression_statement,
+                };
+
+                let start = ptokens.clone();
+
+                let statement = match parse_initializer(ptokens) {
                     Ok(statement) => statement,
                     Err(e) => {
                         return Err(e.push(FireError::SyntaxError(
@@ -63,17 +70,19 @@ pub fn parse_for_statement(
                     }
                 };
 
-                Some(Box::new(statement))
-            }
-            _ => {
-                let statement = match parse_expression_statement(ptokens) {
-                    Ok(statement) => statement,
+                let position = match last_consumed_position(&start, ptokens) {
+                    Some(position) => position,
+                    None => statement.position.clone(),
+                };
+
+                match expect_semicolon(ptokens, "for initializer", position) {
+                    Ok(()) => {}
                     Err(e) => {
                         return Err(e.push(FireError::SyntaxError(
                             "failed while parsing parse_for_statement".to_string(),
                         )));
                     }
-                };
+                }
 
                 Some(Box::new(statement))
             }
@@ -93,6 +102,8 @@ pub fn parse_for_statement(
                 None
             }
             _ => {
+                let start = ptokens.clone();
+
                 let expression = match parse_expression(ptokens) {
                     Ok(expression) => expression,
                     Err(e) => {
@@ -102,23 +113,17 @@ pub fn parse_for_statement(
                     }
                 };
 
-                let semicolon = match ptokens.next() {
-                    Some(token) => token,
-                    None => {
-                        return Err(FireError::new_positioned_message(
-                            "expected ';'".to_string(),
-                            expression.position.clone(),
-                        ));
-                    }
+                let position = match last_consumed_position(&start, ptokens) {
+                    Some(position) => position,
+                    None => expression.position.clone(),
                 };
 
-                match &semicolon.value {
-                    FireToken::Semicolon => {}
-                    _ => {
-                        return Err(FireError::new_positioned_message(
-                            "expected ';'".to_string(),
-                            semicolon.position.clone(),
-                        ));
+                match expect_semicolon(ptokens, "for condition", position) {
+                    Ok(()) => {}
+                    Err(e) => {
+                        return Err(e.push(FireError::SyntaxError(
+                            "failed while parsing parse_for_statement".to_string(),
+                        )));
                     }
                 }
 
@@ -134,20 +139,17 @@ pub fn parse_for_statement(
     };
 
     let increment = match ptokens.peek() {
-        Some(token) => {
-            match &token.value {
-                FireToken::RightParenthesis => None,
-                _ => {
-                    match crate::parser::parse_expression_statement::parse_expression_or_assignment_statement(
-                        ptokens,
-                        false,
-                    ) {
-                        Ok(statement) => Some(Box::new(statement)),
-                        Err(e) => { return Err(e.push(FireError::SyntaxError("failed while parsing parse_for_statement".to_string()))); }
-                    }
+        Some(token) => match &token.value {
+            FireToken::RightParenthesis => None,
+            _ => match parse_expression_statement(ptokens) {
+                Ok(statement) => Some(Box::new(statement)),
+                Err(e) => {
+                    return Err(e.push(FireError::SyntaxError(
+                        "failed while parsing parse_for_statement".to_string(),
+                    )));
                 }
-            }
-        }
+            },
+        },
         None => {
             return Err(FireError::new_positioned_message(
                 "expected ')'".to_string(),

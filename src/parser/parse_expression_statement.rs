@@ -3,17 +3,11 @@ use crate::lexer::*;
 use crate::parser::parse_expression::*;
 use crate::parser::parse_type_expression::*;
 use crate::parser::parser::*;
-use crate::parser::parser_utils::*;
 
+/// Parses an expression, assignment or `as` declaration statement, without its
+/// terminating `;` (see `parse_statement`).
 pub fn parse_expression_statement(
     ptokens: &mut FirePeekablePositionedToken,
-) -> Result<FirePositionedStatement, FireError> {
-    parse_expression_or_assignment_statement(ptokens, true)
-}
-
-pub fn parse_expression_or_assignment_statement(
-    ptokens: &mut FirePeekablePositionedToken,
-    consume_semicolon: bool,
 ) -> Result<FirePositionedStatement, FireError> {
     let expression_start = ptokens.clone();
     let declaration_value = match parse_expression_before_as(ptokens) {
@@ -105,17 +99,6 @@ pub fn parse_expression_or_assignment_statement(
                 None => None,
             };
 
-            if consume_semicolon {
-                match consume_optional_semicolon(ptokens) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::SyntaxError(
-                            "failed while parsing parse_expression_statement".to_string(),
-                        )));
-                    }
-                }
-            }
-
             let position = declaration_value.position.clone();
 
             let declaration = FirePositioned {
@@ -180,17 +163,6 @@ pub fn parse_expression_or_assignment_statement(
     } else {
         None
     };
-
-    if consume_semicolon {
-        match consume_optional_semicolon(ptokens) {
-            Ok(()) => {}
-            Err(e) => {
-                return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_expression_statement".to_string(),
-                )));
-            }
-        }
-    }
 
     let statement = match (assignment_token, value) {
         (Some(token), Some(value)) => {

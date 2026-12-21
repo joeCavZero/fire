@@ -9,6 +9,7 @@ use crate::parser::parse_type_expression::*;
 use crate::parser::parse_type_literal::*;
 use crate::parser::parse_vector_literal::*;
 use crate::parser::parser::*;
+use crate::parser::parser_utils::*;
 
 pub fn parse_expression(
     ptokens: &mut FirePeekablePositionedToken,
@@ -37,17 +38,17 @@ fn parse_expression_bp(
     };
 
     loop {
-        let has_operation = match ptokens.peek() {
+        // An identifier (or `oper` literal) right after a complete expression is
+        // always an infix operation call: `a is b`. Statements end only at ';'.
+        let operation_token = match ptokens.peek() {
             Some(token) => match &token.value {
-                FireToken::Identifier(_) | FireToken::Oper => {
-                    positions_share_line(&left.position, &token.position)
-                }
-                _ => false,
+                FireToken::Identifier(_) | FireToken::Oper => Some((*token).clone()),
+                _ => None,
             },
-            None => false,
+            None => None,
         };
 
-        if has_operation {
+        if let Some(operation_token) = operation_token {
             let operation_bp = 7;
 
             if operation_bp < min_bp {
@@ -57,18 +58,18 @@ fn parse_expression_bp(
             let operation = match parse_infix_operation_expression(ptokens) {
                 Ok(operation) => operation,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_expression".to_string(),
-                    )));
+                    return Err(e.push(infix_operation_hint(&operation_token)).push(
+                        FireError::SyntaxError("failed while parsing parse_expression".to_string()),
+                    ));
                 }
             };
 
             let right = match parse_expression_bp(ptokens, operation_bp + 1, allow_as) {
                 Ok(expression) => expression,
                 Err(e) => {
-                    return Err(e.push(FireError::SyntaxError(
-                        "failed while parsing parse_expression".to_string(),
-                    )));
+                    return Err(e.push(infix_operation_hint(&operation_token)).push(
+                        FireError::SyntaxError("failed while parsing parse_expression".to_string()),
+                    ));
                 }
             };
 
@@ -255,12 +256,6 @@ fn parse_postfix_expression(
             Some(t) => *t,
             None => break,
         };
-
-        if is_type_value_expression(&expr.value)
-            && !positions_share_line(&expr.position, &token.position)
-        {
-            break;
-        }
 
         match &token.value {
             FireToken::LeftParenthesis => {
@@ -928,19 +923,18 @@ fn parse_infix_operation_expression(
     Ok(operation)
 }
 
-fn is_type_value_expression(expression: &FireExpression) -> bool {
-    match expression {
-        FireExpression::Type(_) => true,
-        FireExpression::Literal(literal) => match &literal.value {
-            FireLiteral::Type(_) => true,
-            _ => false,
-        },
-        _ => false,
-    }
-}
+/// Context added when the operands of an infix operation fail to parse: the
+/// usual cause is a missing ';' before a statement that starts with an identifier.
+fn infix_operation_hint(operation_token: &FirePositionedToken) -> FireError {
+    let what = describe_token(&operation_token.value);
 
-fn positions_share_line(left: &FirePosition, right: &FirePosition) -> bool {
-    left.line == right.line
+    FireError::new_positioned_message(
+        format!(
+            "{} after an expression is read as an infix operation; if it starts a new statement, add ';' before it",
+            what
+        ),
+        operation_token.position.clone(),
+    )
 }
 
 fn token_after_current<'a>(

@@ -3,7 +3,7 @@ use crate::lexer::*;
 use crate::parser::parse_declaration_statement::*;
 use crate::parser::parse_expression::*;
 use crate::parser::parser::*;
-use crate::parser::parser_utils::expect_identifier;
+use crate::parser::parser_utils::*;
 
 pub fn parse_type_declaration_statement(
     ptokens: &mut FirePeekablePositionedToken,
@@ -267,6 +267,8 @@ pub fn parse_type_members(
     let mut functions = Vec::new();
 
     loop {
+        skip_empty_statements(ptokens);
+
         let token = match ptokens.peek() {
             Some(token) => (*token).clone(),
             None => {
@@ -284,6 +286,8 @@ pub fn parse_type_members(
             }
 
             FireToken::Var | FireToken::Func | FireToken::Const => {
+                let start = ptokens.clone();
+
                 let declaration = match parse_binded_declaration(ptokens) {
                     Ok(declaration) => declaration,
                     Err(e) => {
@@ -292,6 +296,32 @@ pub fn parse_type_members(
                         )));
                     }
                 };
+
+                let terminator = match &declaration {
+                    FireBinded::Mutable(declaration) | FireBinded::Immutable(declaration) => {
+                        declaration_terminator_description(declaration)
+                    }
+                };
+
+                match terminator {
+                    Some(what) => {
+                        let position = match last_consumed_position(&start, ptokens) {
+                            Some(position) => position,
+                            None => token.position.clone(),
+                        };
+
+                        match expect_semicolon(ptokens, what, position) {
+                            Ok(()) => {}
+                            Err(e) => {
+                                return Err(e.push(FireError::SyntaxError(
+                                    "failed while parsing parse_type_declaration_statement"
+                                        .to_string(),
+                                )));
+                            }
+                        }
+                    }
+                    None => {}
+                }
 
                 match declaration {
                     FireBinded::Mutable(FireDeclaration::Var(field)) => {

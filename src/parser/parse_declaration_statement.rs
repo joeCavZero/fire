@@ -151,15 +151,6 @@ pub fn parse_variable_declaration_statement(
         }
     }
 
-    match consume_optional_semicolon(ptokens) {
-        Ok(()) => {}
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_declaration_statement".to_string(),
-            )));
-        }
-    }
-
     let declaration = FireVariableDeclaration {
         name,
         type_hint,
@@ -338,15 +329,6 @@ pub fn parse_declaration_statement(
         }
     };
 
-    match consume_optional_semicolon(tokens) {
-        Ok(()) => {}
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_declaration_statement".to_string(),
-            )));
-        }
-    }
-
     Ok(FirePositioned {
         value: FireStatement::Declaration(declaration),
         position,
@@ -460,6 +442,8 @@ pub fn parse_declaration_body(
     let mut declarations = Vec::new();
 
     loop {
+        skip_empty_statements(ptokens);
+
         let token = match ptokens.peek() {
             Some(token) => token,
             None => {

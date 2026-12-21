@@ -2,6 +2,7 @@ use crate::core::*;
 use crate::lexer::*;
 use crate::parser::parse_statement::*;
 use crate::parser::parser::*;
+use crate::parser::parser_utils::*;
 
 pub fn parse_block_statement(
     ptokens: &mut FirePeekablePositionedToken,
@@ -28,6 +29,8 @@ pub fn parse_block_statement(
     let mut statements = Vec::new();
 
     loop {
+        skip_empty_statements(ptokens);
+
         let token = match ptokens.peek() {
             Some(token) => token,
             None => {

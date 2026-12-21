@@ -14,7 +14,20 @@ use crate::parser::parse_while_statement::*;
 use crate::parser::parser::*;
 use crate::parser::parser_utils::*;
 
+/// Parses one statement, including its terminating `;` when the statement
+/// requires one. Block statements (func, if, while, for, mod, type...) take no `;`.
 pub fn parse_statement(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedStatement, FireError> {
+    match parse_terminated_statement(ptokens, parse_unterminated_statement) {
+        Ok(statement) => Ok(statement),
+        Err(e) => Err(e.push(FireError::SyntaxError(
+            "failed while parsing parse_statement".to_string(),
+        ))),
+    }
+}
+
+fn parse_unterminated_statement(
     ptokens: &mut FirePeekablePositionedToken,
 ) -> Result<FirePositionedStatement, FireError> {
     let token = match ptokens.peek() {
@@ -24,7 +37,7 @@ pub fn parse_statement(
         }
     };
 
-    let statement = match &token.value {
+    match &token.value {
         FireToken::LeftCurlyBrace => parse_block_statement(ptokens),
 
         FireToken::Const
@@ -51,25 +64,5 @@ pub fn parse_statement(
         FireToken::Continue => parse_continue_statement(ptokens),
 
         _ => parse_expression_statement(ptokens),
-    };
-
-    let statement = match statement {
-        Ok(statement) => statement,
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_statement".to_string(),
-            )));
-        }
-    };
-
-    match consume_optional_semicolon(ptokens) {
-        Ok(()) => {}
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_statement".to_string(),
-            )));
-        }
     }
-
-    Ok(statement)
 }

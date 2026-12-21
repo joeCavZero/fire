@@ -2,7 +2,6 @@ use crate::core::*;
 use crate::lexer::*;
 use crate::parser::parse_expression::*;
 use crate::parser::parser::*;
-use crate::parser::parser_utils::consume_optional_semicolon;
 
 pub fn parse_return_statement(
     ptokens: &mut FirePeekablePositionedToken,
@@ -46,15 +45,6 @@ pub fn parse_return_statement(
     } else {
         None
     };
-
-    match consume_optional_semicolon(ptokens) {
-        Ok(()) => {}
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_return_statement".to_string(),
-            )));
-        }
-    }
 
     Ok(FirePositioned {
         value: FireStatement::Return(value),
