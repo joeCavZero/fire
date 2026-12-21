@@ -1,5 +1,5 @@
-pub const PENG_BINARY_MAGIC: [u8; 4] = *b"fire";
-pub const PENG_BINARY_FORMAT_VERSION: u16 = 1;
+pub const FIRE_BINARY_MAGIC: [u8; 4] = *b"fire";
+pub const FIRE_BINARY_FORMAT_VERSION: u16 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FireBinaryEndian {
@@ -19,8 +19,8 @@ pub struct FireBinaryHeader {
 impl FireBinaryHeader {
     pub fn new() -> Self {
         Self {
-            magic: PENG_BINARY_MAGIC,
-            format_version: PENG_BINARY_FORMAT_VERSION,
+            magic: FIRE_BINARY_MAGIC,
+            format_version: FIRE_BINARY_FORMAT_VERSION,
             arch_bits: usize::BITS as u8,
             endian: FireBinaryEndian::Little,
             flags: 0,

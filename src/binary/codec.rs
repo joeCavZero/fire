@@ -856,10 +856,10 @@ fn validate_value(v: &FireBinaryValue, n: usize) -> Result<(), FireError> {
     }
 }
 pub fn fire_binary_validate_file(file: &FireBinaryFile) -> Result<(), FireError> {
-    if file.header.magic != PENG_BINARY_MAGIC {
+    if file.header.magic != FIRE_BINARY_MAGIC {
         return Err(binary_invalid_state_error("invalid magic"));
     }
-    if file.header.format_version != PENG_BINARY_FORMAT_VERSION {
+    if file.header.format_version != FIRE_BINARY_FORMAT_VERSION {
         return Err(binary_invalid_state_error("unsupported format version"));
     }
     if file.header.endian != FireBinaryEndian::Little {
