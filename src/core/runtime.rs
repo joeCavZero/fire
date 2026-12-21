@@ -1460,6 +1460,163 @@ pub fn execute_instruction(
             }
         }
 
+        FireInstruction::BindLocal(local) => {
+            let stack_len = match env.get_thread_stack_len(thread) {
+                Ok(len) => len,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            match frame_base.checked_add(local) {
+                // The top of the stack already is the slot itself.
+                Some(index) if index + 1 == stack_len => return Ok(None),
+                Some(_) => {}
+                None => return Err(FireError::InvalidFrame),
+            }
+
+            let value = match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
+                Ok(value) => value,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            match env.set_thread_local(thread, local, value) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+
+            match env.pop_thread_stack_n_times(thread, 1) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+        }
+
+        FireInstruction::IterStart => {
+            let iterable = match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
+                Ok(cell) => cell,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            let version = match iterable_heap_value(env, &iterable) {
+                Some(FireValue::Box(FireBox::Vector(_))) => 0,
+                Some(FireValue::Box(FireBox::Map(map))) => map.version(),
+                _ => return Err(not_iterable_error(env, &iterable)),
+            };
+
+            match env.push_thread_binded_stated_cell(
+                thread,
+                FireBinded::Mutable(FireCell::Int(version as isize)),
+            ) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+        }
+
+        FireInstruction::IterNext => {
+            let cells = match env.get_thread_latest_n_binded_stated_cells_cloned(thread, 3) {
+                Ok(cells) => cells,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            let (version, index) = match (cells[1].value(), cells[2].value()) {
+                (FireCell::Int(version), FireCell::Int(index)) => (*version, *index as usize),
+                _ => return Err(FireError::InvalidInstruction(instruction)),
+            };
+
+            let has_next = match iterable_heap_value(env, &cells[0]) {
+                // Re-read every step: a push during the loop extends it.
+                Some(FireValue::Box(FireBox::Vector(vector))) => index < vector.len(),
+                Some(FireValue::Box(FireBox::Map(map))) => {
+                    if map.version() as isize != version {
+                        return Err(FireError::InvalidIteration(
+                            "the map gained or lost keys during 'for each': insert or remove keys after the loop (changing the value of an existing key is allowed)"
+                                .to_string(),
+                        ));
+                    }
+
+                    index < map.len()
+                }
+                _ => return Err(not_iterable_error(env, &cells[0])),
+            };
+
+            match env.pop_thread_stack_n_times(thread, 3) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+
+            match env.push_thread_binded_stated_cell(
+                thread,
+                FireBinded::Mutable(FireCell::Bool(has_next)),
+            ) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+        }
+
+        FireInstruction::IterKey | FireInstruction::IterValue => {
+            let cells = match env.get_thread_latest_n_binded_stated_cells_cloned(thread, 2) {
+                Ok(cells) => cells,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            let index = match cells[1].value() {
+                FireCell::Int(index) => *index as usize,
+                _ => return Err(FireError::InvalidInstruction(instruction)),
+            };
+
+            let want_key = matches!(instruction, FireInstruction::IterKey);
+
+            let value = match iterable_heap_value(env, &cells[0]) {
+                Some(FireValue::Box(FireBox::Vector(vector))) => {
+                    if want_key {
+                        FireValue::Cell(FireCell::Int(index as isize))
+                    } else {
+                        match vector.get(index) {
+                            Some(value) => FireValue::Cell(value.value().clone()),
+                            None => {
+                                return Err(FireError::IndexOutOfBounds {
+                                    index,
+                                    len: vector.len(),
+                                });
+                            }
+                        }
+                    }
+                }
+
+                Some(FireValue::Box(FireBox::Map(map))) => match map.entry_at(index) {
+                    Some((key, value)) => {
+                        if want_key {
+                            key.to_value()
+                        } else {
+                            FireValue::Cell(value.value().clone())
+                        }
+                    }
+                    None => {
+                        return Err(FireError::IndexOutOfBounds {
+                            index,
+                            len: map.len(),
+                        });
+                    }
+                },
+
+                _ => return Err(not_iterable_error(env, &cells[0])),
+            };
+
+            // A string key needs its own heap value; every other value is a cell.
+            let cell = match env.get_cell_from_value(value) {
+                Ok(cell) => cell,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            match env.pop_thread_stack_n_times(thread, 2) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+
+            match env.push_thread_binded_stated_cell(thread, FireBinded::Mutable(cell)) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+        }
+
         FireInstruction::PushHeap(ptr) => {
             let value = match env.get_heap(ptr) {
                 Some(value) => value.clone(),
@@ -3980,6 +4137,33 @@ fn ensure_mutable_base(base: &FireBindedCell) -> Result<(), FireError> {
         FireBinded::Mutable(_) => Ok(()),
         FireBinded::Immutable(_) => Err(FireError::CannotMutateImmutable),
     }
+}
+
+/// The vector or map a `for each` iterates, following references.
+fn iterable_heap_value<'a>(env: &'a FireEnv, cell: &FireBindedCell) -> Option<&'a FireValue> {
+    let mut ptr = match cell.value() {
+        FireCell::Reference(ptr) => *ptr,
+        _ => return None,
+    };
+
+    loop {
+        match env.get_heap(ptr) {
+            Some(FireValue::Cell(FireCell::Reference(next))) => ptr = *next,
+            other => return other,
+        }
+    }
+}
+
+fn not_iterable_error(env: &FireEnv, cell: &FireBindedCell) -> FireError {
+    let kind = match env.get_value_from_cell(cell.value().clone()) {
+        Ok(value) => value_kind_name(&value),
+        Err(_) => "value",
+    };
+
+    FireError::InvalidIteration(format!(
+        "'for each' iterates vectors and maps; this value is a {}",
+        kind
+    ))
 }
 
 fn object_index_error() -> FireError {

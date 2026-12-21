@@ -577,6 +577,42 @@ fn optimize_statement(
             })
         }
 
+        FireStatement::ForEach(statement) => {
+            let iterable = match optimize_expression(statement.iterable, config, constants) {
+                Ok(v) => v,
+                Err(e) => return Err(e),
+            };
+
+            let mut body_constants = constants.clone();
+            body_constants.push_frame();
+
+            // The loop variables shadow any outer constant of the same name.
+            for name in statement
+                .position_name
+                .iter()
+                .chain([&statement.value_name])
+            {
+                match body_constants.block_name(name.name.value.clone()) {
+                    Ok(()) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+
+            body_constants.push_frame();
+
+            let body = match optimize_statements(statement.body, config, &mut body_constants) {
+                Ok(v) => v,
+                Err(e) => return Err(e),
+            };
+
+            FireStatement::ForEach(FireForEachStatement {
+                position_name: statement.position_name,
+                value_name: statement.value_name,
+                iterable,
+                body,
+            })
+        }
+
         FireStatement::Loop(statements) => {
             let mut loop_constants = constants.clone();
             loop_constants.push_frame();

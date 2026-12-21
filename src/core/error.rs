@@ -167,6 +167,10 @@ pub enum FireError {
     /// The same key written twice in one map literal (`{"a" = 1, "a" = 2}`).
     DuplicateMapKey(String),
 
+    /// `for each` over a value that is not a vector or a map, or over a map
+    /// whose keys changed during the loop.
+    InvalidIteration(String),
+
     // ======================
     // Erros de chamada
     // ======================

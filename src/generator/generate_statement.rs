@@ -107,6 +107,10 @@ pub fn generate_statement(
             generate_for_statement(env, context, for_statement, statement.position.clone())
         }
 
+        FireStatement::ForEach(for_each) => {
+            generate_for_each_statement(env, context, for_each, statement.position.clone())
+        }
+
         FireStatement::Loop(body) => {
             generate_loop_statement(env, context, body, statement.position.clone())
         }
@@ -225,7 +229,7 @@ pub fn generate_match_statement(
         }
     }
 
-    context.push_positioned_instruction(FireInstruction::StoreLocal(matched_local), pos.clone());
+    context.push_positioned_instruction(FireInstruction::BindLocal(matched_local), pos.clone());
 
     let mut end_jumps = Vec::new();
 

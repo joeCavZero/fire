@@ -79,6 +79,7 @@ pub fn statement_terminator_description(statement: &FireStatement) -> Option<&'s
         | FireStatement::Match(_)
         | FireStatement::While(_)
         | FireStatement::For(_)
+        | FireStatement::ForEach(_)
         | FireStatement::Loop(_) => None,
 
         FireStatement::Declaration(FireBinded::Mutable(declaration))

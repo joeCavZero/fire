@@ -111,3 +111,22 @@ converts to the type `type`. Calls and arbitrary values are not targets
 Note: `p as Point;` on its own is the declaration form (it declares `Point`),
 because it is exactly `expr as name;`. To convert, use the result in an
 expression: `var q = p as Point;`.
+
+## Declarations create new bindings
+
+Every `var` and `const` declaration creates a new binding; only assignment
+changes an existing one. So a `const` declared inside a loop body is a fresh
+constant on each iteration:
+
+```fire
+for each v in xs { const c = v * 2; ... }       // fine on every iteration
+while i < n { const step = i; i++; }             // fine
+```
+
+- Assigning to a const is an error (`c = 1;`, `c += 1;`, `c++;`), in the same
+  scope or anywhere it is visible.
+- Shadowing works in the same scope and in inner scopes: `const c = 1;
+  var c = 2; c = 3;` is valid (the second `c` is a new, mutable binding).
+- In the bytecode, declarations use `BindLocal` (new binding) and assignments
+  use `StoreLocal` (which refuses a const).
+

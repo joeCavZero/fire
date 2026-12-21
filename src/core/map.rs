@@ -96,6 +96,9 @@ fn map_key_kind_name(value: &FireValue) -> &'static str {
 pub struct FireMap {
     entries: Vec<(FireMapKey, FireBindedCell)>,
     positions: HashMap<FireMapKey, usize>,
+    /// Changes whenever a key is inserted or removed (not when a value is
+    /// overwritten). `for each` uses it to reject such changes mid-iteration.
+    version: usize,
 }
 
 impl FireMap {
@@ -103,6 +106,7 @@ impl FireMap {
         Self {
             entries: Vec::new(),
             positions: HashMap::new(),
+            version: 0,
         }
     }
 
@@ -131,6 +135,7 @@ impl FireMap {
             None => {
                 self.positions.insert(key.clone(), self.entries.len());
                 self.entries.push((key, value));
+                self.version = self.version.wrapping_add(1);
             }
         }
     }
@@ -142,6 +147,7 @@ impl FireMap {
         };
 
         let (_, value) = self.entries.remove(position);
+        self.version = self.version.wrapping_add(1);
 
         for (key, _) in self.entries[position..].iter() {
             if let Some(index) = self.positions.get_mut(key) {
@@ -150,6 +156,15 @@ impl FireMap {
         }
 
         Some(value)
+    }
+
+    pub fn version(&self) -> usize {
+        self.version
+    }
+
+    /// The entry at `index` in insertion order.
+    pub fn entry_at(&self, index: usize) -> Option<&(FireMapKey, FireBindedCell)> {
+        self.entries.get(index)
     }
 
     pub fn keys(&self) -> impl Iterator<Item = &FireMapKey> {

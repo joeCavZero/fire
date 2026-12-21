@@ -478,7 +478,7 @@ pub fn generate_local_variable(
 
     for local in locals.into_iter().rev() {
         context.push_positioned_instruction(
-            FireInstruction::StoreLocal(local),
+            FireInstruction::BindLocal(local),
             variables.position.clone(),
         );
     }
@@ -551,10 +551,8 @@ pub fn generate_value_sources<'a>(
             }
         }
 
-        context.push_positioned_instruction(
-            FireInstruction::StoreLocal(local),
-            value.position.clone(),
-        );
+        context
+            .push_positioned_instruction(FireInstruction::BindLocal(local), value.position.clone());
         sources.push(FireValueSource::Local(local));
     }
 
@@ -630,7 +628,7 @@ pub fn generate_local_type_declaration(
 
     let local = context.create_local(declaration.value.name.value.clone());
     context.push_positioned_instruction(
-        FireInstruction::StoreLocal(local),
+        FireInstruction::BindLocal(local),
         declaration.position.clone(),
     );
 
@@ -662,7 +660,7 @@ pub fn generate_structured_local_type_declaration(
 
     let local = context.create_local(declaration.value.name.value.clone());
     context.push_positioned_instruction(
-        FireInstruction::StoreLocal(local),
+        FireInstruction::BindLocal(local),
         declaration.position.clone(),
     );
     Ok(())
@@ -1000,7 +998,7 @@ pub fn generate_index_assignment(
         }
     }
 
-    context.push_positioned_instruction(FireInstruction::StoreLocal(object_local), pos.clone());
+    context.push_positioned_instruction(FireInstruction::BindLocal(object_local), pos.clone());
 
     let index_local = generate_reserved_temporary_local(env, context, pos.clone());
 
@@ -1013,7 +1011,7 @@ pub fn generate_index_assignment(
         }
     }
 
-    context.push_positioned_instruction(FireInstruction::StoreLocal(index_local), pos.clone());
+    context.push_positioned_instruction(FireInstruction::BindLocal(index_local), pos.clone());
     context.push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
     context.push_positioned_instruction(FireInstruction::PushLocal(index_local), pos.clone());
 
@@ -1087,7 +1085,7 @@ pub fn generate_attribute_assignment(
         }
     }
 
-    context.push_positioned_instruction(FireInstruction::StoreLocal(object_local), pos.clone());
+    context.push_positioned_instruction(FireInstruction::BindLocal(object_local), pos.clone());
     context.push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
 
     match operation {
@@ -1189,7 +1187,7 @@ pub fn generate_member_assignment(
         }
     }
 
-    context.push_positioned_instruction(FireInstruction::StoreLocal(object_local), pos.clone());
+    context.push_positioned_instruction(FireInstruction::BindLocal(object_local), pos.clone());
     context.push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
 
     match operation {
@@ -1336,7 +1334,7 @@ pub fn generate_local_module_declaration(
     generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
     let local = context.create_local(declaration.value.name.value.clone());
     context.push_positioned_instruction(
-        FireInstruction::StoreLocal(local),
+        FireInstruction::BindLocal(local),
         declaration.position.clone(),
     );
 

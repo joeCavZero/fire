@@ -224,7 +224,7 @@ pub fn generate_comparison_chain(
         }
 
         if let Some(local) = temporary {
-            context.push_positioned_instruction(FireInstruction::StoreLocal(local), pos.clone());
+            context.push_positioned_instruction(FireInstruction::BindLocal(local), pos.clone());
             context.push_positioned_instruction(FireInstruction::PushLocal(local), pos.clone());
         }
 
@@ -262,7 +262,7 @@ pub fn generate_method_call(
         }
     }
 
-    context.push_positioned_instruction(FireInstruction::StoreLocal(object_local), pos.clone());
+    context.push_positioned_instruction(FireInstruction::BindLocal(object_local), pos.clone());
 
     let method = env.ensure_pooled_name_ptr(call.method.value.clone());
 
@@ -384,10 +384,8 @@ pub fn generate_try_expression(
                 }
             }
 
-            context.push_positioned_instruction(
-                FireInstruction::StoreLocal(object_local),
-                pos.clone(),
-            );
+            context
+                .push_positioned_instruction(FireInstruction::BindLocal(object_local), pos.clone());
 
             let method = env.ensure_pooled_name_ptr(call.method.value.clone());
 

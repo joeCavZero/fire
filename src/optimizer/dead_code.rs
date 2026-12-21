@@ -65,6 +65,7 @@ pub fn statement_stops_flow(statement: &FirePositionedStatement) -> bool {
 
         FireStatement::While(_) => false,
         FireStatement::For(_) => false,
+        FireStatement::ForEach(_) => false,
         FireStatement::Loop(_) => false,
 
         FireStatement::Declaration(_) => false,

@@ -51,6 +51,12 @@ impl FireConstantPropagationScope {
         }
     }
 
+    /// Marks `name` as not constant in the current frame (it shadows outer
+    /// constants of the same name).
+    pub fn block_name(&mut self, name: String) -> Result<(), FireError> {
+        self.block_current_name(name)
+    }
+
     pub fn record_assignment(&mut self, assignment: &FireAssignStatement) -> Result<(), FireError> {
         for target in &assignment.targets {
             match self.record_assignment_target(target) {

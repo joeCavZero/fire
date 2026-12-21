@@ -53,6 +53,7 @@ pub enum FireStatement {
     Match(FireMatchStatement),
     While(FireWhileStatement),
     For(FireForStatement),
+    ForEach(FireForEachStatement),
     Loop(Vec<FirePositionedStatement>),
 
     Break,
@@ -266,6 +267,19 @@ pub struct FireForStatement {
     pub initializer: Option<Box<FirePositionedStatement>>,
     pub condition: Option<FirePositionedExpression>,
     pub increment: Option<Box<FirePositionedStatement>>,
+    pub body: Vec<FirePositionedStatement>,
+}
+
+/// `for each v in xs { }` / `for each i, v in xs { }`: sugar for a classic
+/// `for` over a vector (positions are indices) or a map (positions are keys, in
+/// insertion order). `iterable` is evaluated once; the loop variables are
+/// const in the body.
+#[derive(Debug, Clone)]
+pub struct FireForEachStatement {
+    /// The index or key, when two names are given.
+    pub position_name: Option<FireVariableName>,
+    pub value_name: FireVariableName,
+    pub iterable: FirePositionedExpression,
     pub body: Vec<FirePositionedStatement>,
 }
 

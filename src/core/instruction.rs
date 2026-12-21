@@ -7,7 +7,8 @@ pub enum FireInstruction {
 
     PushLocal(usize), // ...| ---> ...|v| , v := *<usize>
     ReserveLocal(usize),
-    StoreLocal(usize), // ...|v| ---> ...| , *<usize> := v
+    StoreLocal(usize), // ...|v| ---> ...| , *<usize> := v ; assignment: fails if the local is const
+    BindLocal(usize), // ...|v| ---> ...| , *<usize> := v ; declaration: a new binding, even over a const
 
     PushHeap(FireHeapPtr),    // ...| ---> ...|v| , v := *<FireValuePtr>
     PushHeapRef(FireHeapPtr), // ...| ---> ...|ref|
@@ -72,6 +73,13 @@ pub enum FireInstruction {
     JumpIfTrue(usize),
     JumpIfFalse(usize),
 
+    // `for each`: the iterable lives in a hidden local, with a hidden position
+    // and (for maps) the map version taken when the loop started.
+    IterStart, // ...|iterable| ---> ...|iterable|version| , fails unless vector or map
+    IterNext,  // ...|iterable|version|index| ---> ...|bool| , fails if a map gained/lost keys
+    IterKey,   // ...|iterable|index| ---> ...|index or key|
+    IterValue, // ...|iterable|index| ---> ...|value|
+
     Return, // ...|v| ---> returns v to frame
             // raise is rust side function
 }
@@ -83,6 +91,7 @@ impl FireInstruction {
             | (Self::PushLocal(left), Self::PushLocal(right))
             | (Self::ReserveLocal(left), Self::ReserveLocal(right))
             | (Self::StoreLocal(left), Self::StoreLocal(right))
+            | (Self::BindLocal(left), Self::BindLocal(right))
             | (Self::CreateSuperType(left), Self::CreateSuperType(right))
             | (Self::CreateVector(left), Self::CreateVector(right))
             | (Self::CreateMap(left), Self::CreateMap(right))

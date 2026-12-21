@@ -54,6 +54,12 @@ Maps keep insertion order. `keys()` returns the keys in the order they were
 first inserted. Overwriting a key keeps its position; removing a key and
 inserting it again moves it to the end.
 
+## Iteration
+
+`for each v in m { }` and `for each k, v in m { }` walk a map in insertion
+order; inserting or removing keys during the loop is an error. See
+[for_each.md](for_each.md).
+
 ## Const
 
 `const` is deep for maps too: `const m = {...};` rejects `m[k] = v`,
