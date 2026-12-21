@@ -147,6 +147,10 @@ pub enum FireError {
     /// (`255b + 1b`, `0u - 1u`). The message names the operation and the type.
     NumericOverflow(String),
 
+    /// A program-mode global `var` / `const` read before its initializer ran
+    /// (`var x = y; var y = 1;`). The message names the global.
+    UsedBeforeInitialized(String),
+
     ArithmeticUnderflow,
 
     NegativeUnsignedResult,

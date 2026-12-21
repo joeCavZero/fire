@@ -10,7 +10,7 @@ use crate::parser::parser_utils::*;
 /// - an expression statement: `f(x)`
 /// - an assignment: `a, p.x, v[i], m:n = x, y` and `a, b += x, y` (every compound operator)
 /// - an increment: `x++` / `x--`, sugar for `x += 1` / `x -= 1` (same targets,
-///   so it respects `const` and the custom `__add` / `__sub` operations)
+///   so it respects `const` and the host's custom add / subtract hooks)
 /// - an `as` declaration: `expr as [const] a [: T] (, b [: T])*`, which is sugar for
 ///   `var a, b = expr` (or `const a, b = expr`): `a` receives the value, the other names nil.
 pub fn parse_expression_statement(

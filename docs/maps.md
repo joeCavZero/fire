@@ -72,8 +72,8 @@ order; inserting or removing keys during the loop is an error. See
 ## References
 
 A map is a reference value: `var n = m;` shares the same map. Maps have no
-built-in `==` (as vectors and objects); a custom `__eq` operation can provide
-one.
+built-in `==` (as vectors and objects); a custom equality hook registered by
+the host (`FireUnit::register_custom_equals`) can provide one.
 
 ## Objects
 

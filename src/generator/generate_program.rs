@@ -83,6 +83,12 @@ fn allocate_program_globals(
     context: &mut FireGeneratorContext,
 ) -> Result<(), FireError> {
     for declaration in declarations {
+        let is_variable = match declaration {
+            FireBinded::Mutable(FireDeclaration::Var(_))
+            | FireBinded::Immutable(FireDeclaration::Var(_)) => true,
+            _ => false,
+        };
+
         let is_type = match declaration {
             FireBinded::Mutable(FireDeclaration::Type(_))
             | FireBinded::Immutable(FireDeclaration::Type(_)) => true,
@@ -94,9 +100,13 @@ fn allocate_program_globals(
                 context.mark_global_type(name.clone());
             }
 
-            let name_ptr = env.ensure_pooled_name_ptr(name);
+            let name_ptr = env.ensure_pooled_name_ptr(name.clone());
 
             let heap_ptr = env.create_heap_value(FireValue::Cell(FireCell::Nil));
+
+            if is_variable {
+                env.mark_uninitialized_global(heap_ptr, name);
+            }
 
             let value = match declaration {
                 FireBinded::Mutable(_) => FireBinded::Mutable(heap_ptr),
@@ -144,72 +154,66 @@ fn declaration_names(declaration: &FireBindedDeclaration) -> Vec<String> {
     }
 }
 
+/// Initializes the program's globals in three passes, so that a declaration
+/// may use anything that does not run code, wherever it is declared:
+///
+/// 1. `func` and `oper` (plain values, no code runs);
+/// 2. `type` and `mod`, in source order;
+/// 3. `var` and `const`, in source order.
+///
+/// A `var` / `const` read before its own initializer ran (one declared further
+/// down) is a runtime error naming it.
 fn generate_program_initialization(
     env: &mut FireEnv,
     declarations: &Vec<FireBindedDeclaration>,
     context: &mut FireGeneratorContext,
 ) -> Result<(), FireError> {
-    for declaration in declarations {
-        let declaration = match declaration {
-            FireBinded::Mutable(declaration) => declaration,
-            FireBinded::Immutable(declaration) => declaration,
-        };
+    for pass in 0..3 {
+        for declaration in declarations {
+            let declaration = match declaration {
+                FireBinded::Mutable(declaration) => declaration,
+                FireBinded::Immutable(declaration) => declaration,
+            };
 
-        match declaration {
-            FireDeclaration::Var(variable) => {
-                match generate_global_variable(env, context, variable) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating global variable".to_string(),
-                        )));
-                    }
-                }
-            }
-            FireDeclaration::Function(function) => {
-                match generate_global_function(env, context, function) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_program".to_string(),
-                        )));
-                    }
-                }
+            let declaration_pass = match declaration {
+                FireDeclaration::Function(_) | FireDeclaration::Operation(_) => 0,
+                FireDeclaration::Type(_) | FireDeclaration::Module(_) => 1,
+                FireDeclaration::Var(_) => 2,
+            };
+
+            if declaration_pass != pass {
+                continue;
             }
 
-            FireDeclaration::Operation(operation) => {
-                match generate_global_operation(env, context, operation) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_program".to_string(),
-                        )));
-                    }
-                }
-            }
-
-            FireDeclaration::Type(declaration) => {
-                match generate_global_type(env, context, declaration) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating generate_program".to_string(),
-                        )));
-                    }
-                }
-            }
-            FireDeclaration::Module(module) => match generate_global_module(env, context, module) {
+            match generate_global_declaration(env, context, declaration) {
                 Ok(()) => {}
-                Err(e) => {
-                    return Err(e.push(FireError::InvalidState(
-                        "failed while generating generate_program".to_string(),
-                    )));
-                }
-            },
+                Err(e) => return Err(e),
+            }
         }
     }
 
     Ok(())
+}
+
+fn generate_global_declaration(
+    env: &mut FireEnv,
+    context: &mut FireGeneratorContext,
+    declaration: &FireDeclaration,
+) -> Result<(), FireError> {
+    let result = match declaration {
+        FireDeclaration::Var(variable) => generate_global_variable(env, context, variable),
+        FireDeclaration::Function(function) => generate_global_function(env, context, function),
+        FireDeclaration::Operation(operation) => generate_global_operation(env, context, operation),
+        FireDeclaration::Type(declaration) => generate_global_type(env, context, declaration),
+        FireDeclaration::Module(module) => generate_global_module(env, context, module),
+    };
+
+    match result {
+        Ok(()) => Ok(()),
+        Err(e) => Err(e.push(FireError::InvalidState(
+            "failed while generating generate_program".to_string(),
+        ))),
+    }
 }
 
 /// Program-mode `var a, b = x, y;`: every value is evaluated before the first

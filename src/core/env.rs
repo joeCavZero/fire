@@ -31,6 +31,9 @@ pub struct FireEnv {
     next_heap_ptr: usize,
     custom_access_cache: HashMap<FireNamePoolPtr, FireHeapPtr>,
     map_methods: HashMap<&'static str, FireHeapPtr>,
+    /// Program-mode `var` / `const` globals whose initializer has not run yet,
+    /// with their names: reading one is an error instead of a silent nil.
+    uninitialized_globals: HashMap<FireHeapPtr, String>,
 }
 
 impl FireEnv {
@@ -44,6 +47,28 @@ impl FireEnv {
             next_heap_ptr: 0,
             custom_access_cache: HashMap::new(),
             map_methods: HashMap::new(),
+            uninitialized_globals: HashMap::new(),
+        }
+    }
+
+    /// Marks the global at `ptr` (named `name`) as not initialized yet.
+    pub fn mark_uninitialized_global(&mut self, ptr: FireHeapPtr, name: String) {
+        self.uninitialized_globals.insert(ptr, name);
+    }
+
+    /// The name of the global at `ptr` if it has not been initialized yet.
+    pub fn uninitialized_global_name(&self, ptr: FireHeapPtr) -> Option<&String> {
+        if self.uninitialized_globals.is_empty() {
+            return None;
+        }
+
+        self.uninitialized_globals.get(&ptr)
+    }
+
+    /// Records that the value at `ptr` has been stored.
+    pub fn mark_initialized(&mut self, ptr: FireHeapPtr) {
+        if !self.uninitialized_globals.is_empty() {
+            self.uninitialized_globals.remove(&ptr);
         }
     }
 

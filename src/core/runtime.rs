@@ -847,7 +847,8 @@ fn value_kind_name(value: &FireValue) -> &'static str {
 }
 
 /// Error for a built-in binary operator that has no meaning for its operands
-/// and no custom operation (`__add`, ...) to handle them.
+/// and no custom operation hook (`FireUnit::register_custom_add`, ...) to
+/// handle them.
 fn unsupported_binary_operation(
     env: &FireEnv,
     thread: FireHeapPtr,
@@ -1782,6 +1783,13 @@ pub fn execute_instruction(
         }
 
         FireInstruction::PushHeap(ptr) => {
+            if let Some(name) = env.uninitialized_global_name(ptr) {
+                return Err(FireError::UsedBeforeInitialized(format!(
+                    "'{}' is used before it is initialized: globals declared with 'var' or 'const' are initialized in the order they appear, after every func, operation, type and mod; move its declaration above the one that uses it",
+                    name
+                )));
+            }
+
             let value = match env.get_heap(ptr) {
                 Some(value) => value.clone(),
                 None => return Err(FireError::HeapValueNotFound(ptr)),
@@ -1842,7 +1850,7 @@ pub fn execute_instruction(
 
                             match env.pop_thread_stack_n_times(thread, 2) {
                                 Ok(()) => match env.assign_heap(ptr, value) {
-                                    Ok(()) => {}
+                                    Ok(()) => env.mark_initialized(ptr),
                                     Err(e) => {
                                         return Err(
                                             e.push(FireError::InvalidInstruction(instruction))

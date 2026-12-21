@@ -60,7 +60,8 @@ for (var i = 0; i < n; i++) { }
 
 - `x++;` and `x--;` are statements, sugar for `x += 1;` and `x -= 1;`. They
   accept the same targets as assignment, so they respect `const` (including
-  deep const) and go through the custom `__add` / `__sub` operations.
+  deep const) and go through the host's custom add / subtract hooks, like
+  `+=` / `-=`.
 - Postfix only, and only as a statement or as a `for` step.
 - `++` and `--` are always a single token. These are syntax errors, each with
   its own message:

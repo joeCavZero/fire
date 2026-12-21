@@ -65,7 +65,8 @@ sides must be strings:
 1 .. 2;                 // error
 ```
 
-Custom operations (`__add`, `__concat`, ...) provided by the host still
+Custom operation hooks registered by the host (`FireUnit::register_custom_add`,
+`register_custom_concat`, ...; see [Embedding hooks](embedding.md)) still
 handle values the built-in operators do not support.
 
 ## No bitwise operators
