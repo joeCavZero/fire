@@ -2,10 +2,12 @@ use crate::core::*;
 use crate::lexer::*;
 use crate::parser::parse_type_declaration_statement::*;
 use crate::parser::parser::*;
+use crate::parser::parser_utils::*;
 
-/// `T`, or a vector type `T[]` (`int[]`, `Point[]`, `geo:Point[]`, `int[][]`).
-/// `[int]` is never a type (it is a vector holding the type `int`), and
-/// vector types have no fixed size (`int[3]` is an error).
+/// A type value: `int`, `string`, `vec`, `map`, `type`, `Point`, `geo:Point`...
+/// Used by `as`, `type T` values and anywhere a type is evaluated. Container
+/// types are opaque here: `vec` and `map` take no item types (that detail is
+/// only written in type hints, see `parse_type_hint`).
 pub fn parse_type_expression(
     ptokens: &mut FirePeekablePositionedToken,
 ) -> Result<FirePositionedTypeExpression, FireError> {
@@ -18,86 +20,210 @@ pub fn parse_type_expression(
         }
     };
 
-    parse_vector_type_suffixes(ptokens, type_expression)
-}
-
-/// Wraps `base` in one vector type per `[]` that follows it.
-pub fn parse_vector_type_suffixes(
-    ptokens: &mut FirePeekablePositionedToken,
-    base: FirePositionedTypeExpression,
-) -> Result<FirePositionedTypeExpression, FireError> {
-    let mut type_expression = base;
-
-    loop {
-        let open_token = match ptokens.peek() {
-            Some(token) => match &token.value {
-                FireToken::LeftBracket => (*token).clone(),
-                _ => break,
-            },
-            None => break,
-        };
-
-        match expect_empty_vector_suffix(ptokens, &type_expression.value) {
-            Ok(()) => {}
-            Err(e) => return Err(e),
-        }
-
-        type_expression = FirePositioned {
-            position: open_token.position.clone(),
-            value: FireTypeExpression::Vector(Box::new(type_expression)),
-        };
+    match reject_type_value_suffix(ptokens, &type_expression.value) {
+        Ok(()) => Ok(type_expression),
+        Err(e) => Err(e),
     }
-
-    Ok(type_expression)
 }
 
-/// Consumes `[]` after a type. Anything between the brackets is an error:
-/// vectors grow freely, so a vector type has no size.
-pub fn expect_empty_vector_suffix(
+pub const MAP_CALL_MESSAGE: &str = "'map(K, V)' is not a type: 'as' and is/impls use plain 'map' (a type hint can say 'map[K -> V]')";
+
+/// `int[]`, `vec[int]`, `map[K -> V]` and `map(K, V)` are not type values.
+pub fn reject_type_value_suffix(
     ptokens: &mut FirePeekablePositionedToken,
     base: &FireTypeExpression,
 ) -> Result<(), FireError> {
-    let open_token = match ptokens.next() {
-        Some(token) => token,
-        None => return Err(FireError::SyntaxError("expected '['".to_string())),
+    let token = match ptokens.peek() {
+        Some(token) => (*token).clone(),
+        None => return Ok(()),
     };
 
-    let inside = match ptokens.next() {
-        Some(token) => token,
-        None => {
-            return Err(FireError::new_positioned_message(
-                "expected ']' after '[' in a vector type: write 'T[]'".to_string(),
-                open_token.position.clone(),
-            ));
+    let message = match (&token.value, base) {
+        (FireToken::LeftBracket, FireTypeExpression::Vector) => {
+            "'vec[T]' is only written in type hints; 'as' and is/impls use plain 'vec'"
         }
+        (FireToken::LeftBracket, FireTypeExpression::Map) => {
+            "'map[K -> V]' is only written in type hints; 'as' and is/impls use plain 'map'"
+        }
+        (FireToken::LeftParenthesis, FireTypeExpression::Map) => MAP_CALL_MESSAGE,
+        (FireToken::LeftBracket, _) => {
+            "'T[]' is not a type: a vector is 'vec' (a type hint can say 'vec[T]')"
+        }
+        _ => return Ok(()),
     };
 
-    match &inside.value {
-        FireToken::RightBracket => Ok(()),
+    Err(FireError::new_positioned_message(
+        message.to_string(),
+        token.position.clone(),
+    ))
+}
 
-        FireToken::IntLiteral(_) | FireToken::UintLiteral(_) | FireToken::ByteLiteral(_) => {
-            Err(FireError::new_positioned_message(
-                "vector types have no fixed size: write 'T[]' (vectors grow freely)".to_string(),
-                inside.position.clone(),
-            ))
-        }
+/// A type hint: one or more alternatives separated by '|'
+/// (`int|string`), where each alternative is a type, `vec`, `vec[T]`, `map`
+/// or `map[K -> V]` (`K`, `V` and `T` are type hints themselves).
+pub fn parse_type_hint(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedTypeHint, FireError> {
+    let first = match parse_type_hint_alternative(ptokens) {
+        Ok(hint) => hint,
+        Err(e) => return Err(e),
+    };
 
-        _ => {
-            let message = match base {
-                FireTypeExpression::Type => {
-                    "'type [T]' is no longer used: write the vector type as 'T[]'"
-                }
-                _ => {
-                    "expected ']' after '[' in a vector type: write 'T[]' (vector types have no size)"
-                }
-            };
+    let mut alternatives = vec![first];
 
-            Err(FireError::new_positioned_message(
-                message.to_string(),
-                inside.position.clone(),
-            ))
+    while matches!(
+        ptokens.peek().map(|token| &token.value),
+        Some(FireToken::Pipe)
+    ) {
+        ptokens.next();
+
+        match parse_type_hint_alternative(ptokens) {
+            Ok(hint) => alternatives.push(hint),
+            Err(e) => return Err(e),
         }
     }
+
+    if alternatives.len() == 1 {
+        return Ok(alternatives.pop().unwrap());
+    }
+
+    let position = alternatives[0].position.clone();
+
+    Ok(FirePositioned {
+        value: FireTypeHint::Union(alternatives),
+        position,
+    })
+}
+
+fn expect_hint_token(
+    ptokens: &mut FirePeekablePositionedToken,
+    expected: FireToken,
+    message: &str,
+    position: &FirePosition,
+) -> Result<(), FireError> {
+    match ptokens.next() {
+        Some(token)
+            if std::mem::discriminant(&token.value) == std::mem::discriminant(&expected) =>
+        {
+            Ok(())
+        }
+        Some(token) => Err(FireError::new_positioned_message(
+            format!("{}, found {}", message, describe_token(&token.value)),
+            token.position.clone(),
+        )),
+        None => Err(FireError::new_positioned_message(
+            message.to_string(),
+            position.clone(),
+        )),
+    }
+}
+
+fn parse_type_hint_alternative(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedTypeHint, FireError> {
+    let token = match ptokens.peek() {
+        Some(token) => (*token).clone(),
+        None => return Err(FireError::SyntaxError("expected a type hint".to_string())),
+    };
+
+    let followed_by_bracket = matches!(
+        token_after_current(ptokens).map(|next| next.value),
+        Some(FireToken::LeftBracket)
+    );
+
+    match &token.value {
+        FireToken::Vec if followed_by_bracket => {
+            ptokens.next();
+            ptokens.next();
+
+            let item = match parse_type_hint(ptokens) {
+                Ok(item) => item,
+                Err(e) => return Err(e),
+            };
+
+            match expect_hint_token(
+                ptokens,
+                FireToken::RightBracket,
+                "expected ']' to close 'vec[T]'",
+                &token.position,
+            ) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
+            }
+
+            Ok(FirePositioned {
+                value: FireTypeHint::Vector(Box::new(item)),
+                position: token.position.clone(),
+            })
+        }
+
+        FireToken::Map if followed_by_bracket => {
+            ptokens.next();
+            ptokens.next();
+
+            let key = match parse_type_hint(ptokens) {
+                Ok(key) => key,
+                Err(e) => return Err(e),
+            };
+
+            match expect_hint_token(
+                ptokens,
+                FireToken::Arrow,
+                "expected '->' between the key and value types of 'map[K -> V]'",
+                &token.position,
+            ) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
+            }
+
+            let value = match parse_type_hint(ptokens) {
+                Ok(value) => value,
+                Err(e) => return Err(e),
+            };
+
+            match expect_hint_token(
+                ptokens,
+                FireToken::RightBracket,
+                "expected ']' to close 'map[K -> V]'",
+                &token.position,
+            ) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
+            }
+
+            Ok(FirePositioned {
+                value: FireTypeHint::Map(Box::new(key), Box::new(value)),
+                position: token.position.clone(),
+            })
+        }
+
+        FireToken::Map
+            if matches!(
+                token_after_current(ptokens).map(|next| next.value),
+                Some(FireToken::LeftParenthesis)
+            ) =>
+        {
+            Err(FireError::new_positioned_message(
+                "'map(K, V)' is not used: a type hint writes 'map[K -> V]'".to_string(),
+                token.position.clone(),
+            ))
+        }
+
+        _ => match parse_type_expression(ptokens) {
+            Ok(type_expression) => Ok(FirePositioned {
+                position: type_expression.position.clone(),
+                value: FireTypeHint::Type(type_expression.value),
+            }),
+            Err(e) => Err(e),
+        },
+    }
+}
+
+/// The token after the next one, without consuming anything.
+fn token_after_current(ptokens: &FirePeekablePositionedToken) -> Option<FirePositionedToken> {
+    let mut lookahead = ptokens.clone();
+    lookahead.next();
+    lookahead.next().cloned()
 }
 
 fn parse_primary_type_expression(
@@ -128,10 +254,11 @@ fn parse_primary_type_expression(
         FireToken::Func => parse_builtin_type(ptokens, FireTypeExpression::Function),
         FireToken::Oper => parse_builtin_type(ptokens, FireTypeExpression::Operation),
         FireToken::Thread => parse_builtin_type(ptokens, FireTypeExpression::Thread),
-        FireToken::Map => parse_map_type_expression(ptokens),
+        FireToken::Vec => parse_builtin_type(ptokens, FireTypeExpression::Vector),
+        FireToken::Map => parse_builtin_type(ptokens, FireTypeExpression::Map),
 
         FireToken::LeftBracket => Err(FireError::new_positioned_message(
-            "'[T]' is not a type (it is a vector holding the type T): write the vector type as 'T[]'"
+            "'[T]' is not a type (it is a vector holding the type T): the vector type is 'vec' (a type hint can say 'vec[T]')"
                 .to_string(),
             token.position.clone(),
         )),
@@ -328,6 +455,8 @@ pub fn type_expression_from_token(token: &FireToken) -> Option<FireTypeExpressio
         FireToken::Func => Some(FireTypeExpression::Function),
         FireToken::Thread => Some(FireTypeExpression::Thread),
         FireToken::Oper => Some(FireTypeExpression::Operation),
+        FireToken::Vec => Some(FireTypeExpression::Vector),
+        FireToken::Map => Some(FireTypeExpression::Map),
         _ => None,
     }
 }
@@ -391,93 +520,5 @@ fn parse_type_type_expression(
             position: type_token.position.clone(),
         })),
         position: type_token.position.clone(),
-    })
-}
-
-fn expect_map_type_token(
-    ptokens: &mut FirePeekablePositionedToken,
-    expected: FireToken,
-    message: &str,
-    position: &FirePosition,
-) -> Result<(), FireError> {
-    match ptokens.next() {
-        Some(token)
-            if std::mem::discriminant(&token.value) == std::mem::discriminant(&expected) =>
-        {
-            Ok(())
-        }
-        Some(token) => Err(FireError::new_positioned_message(
-            message.to_string(),
-            token.position.clone(),
-        )),
-        None => Err(FireError::new_positioned_message(
-            message.to_string(),
-            position.clone(),
-        )),
-    }
-}
-
-/// `map(K, V)`: the type of a map with keys of type K and values of type V.
-fn parse_map_type_expression(
-    ptokens: &mut FirePeekablePositionedToken,
-) -> Result<FirePositionedTypeExpression, FireError> {
-    let map_token = match ptokens.next() {
-        Some(token) => token.clone(),
-        None => return Err(FireError::SyntaxError("expected 'map'".to_string())),
-    };
-
-    let shape = "write the map type as 'map(K, V)', e.g. 'map(string, int)'";
-
-    match expect_map_type_token(
-        ptokens,
-        FireToken::LeftParenthesis,
-        &format!("expected '(' after 'map': {}", shape),
-        &map_token.position,
-    ) {
-        Ok(()) => {}
-        Err(e) => return Err(e),
-    }
-
-    let key_type = match parse_type_expression(ptokens) {
-        Ok(key_type) => key_type,
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing the key type of 'map(K, V)'".to_string(),
-            )));
-        }
-    };
-
-    match expect_map_type_token(
-        ptokens,
-        FireToken::Comma,
-        &format!("expected ',' after the key type: {}", shape),
-        &map_token.position,
-    ) {
-        Ok(()) => {}
-        Err(e) => return Err(e),
-    }
-
-    let value_type = match parse_type_expression(ptokens) {
-        Ok(value_type) => value_type,
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing the value type of 'map(K, V)'".to_string(),
-            )));
-        }
-    };
-
-    match expect_map_type_token(
-        ptokens,
-        FireToken::RightParenthesis,
-        &format!("expected ')' after the value type: {}", shape),
-        &map_token.position,
-    ) {
-        Ok(()) => {}
-        Err(e) => return Err(e),
-    }
-
-    Ok(FirePositioned {
-        value: FireTypeExpression::Map(Box::new(key_type), Box::new(value_type)),
-        position: map_token.position.clone(),
     })
 }

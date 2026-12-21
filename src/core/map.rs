@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use crate::core::boxed::*;
 use crate::core::cell::*;
 use crate::core::error::*;
-use crate::core::typing::*;
 use crate::core::value::*;
 
 /// A map key. Only `int`, `uint`, `byte`, `bool` and `string` values can be
@@ -44,18 +43,6 @@ impl FireMapKey {
             Self::Bool(value) => FireValue::Cell(FireCell::Bool(*value)),
             Self::String(value) => FireValue::Box(FireBox::String(value.clone())),
         }
-    }
-
-    /// Whether the key is exactly of type `key_type` (no conversion).
-    pub fn has_type(&self, key_type: &FireType) -> bool {
-        matches!(
-            (self, key_type),
-            (Self::Int(_), FireType::Int)
-                | (Self::Uint(_), FireType::Uint)
-                | (Self::Byte(_), FireType::Byte)
-                | (Self::Bool(_), FireType::Bool)
-                | (Self::String(_), FireType::String)
-        )
     }
 
     /// The key as Fire source, for error messages (`"a"`, `1`, `1u`).

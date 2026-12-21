@@ -1747,50 +1747,6 @@ pub fn execute_instruction(
             }
         }
 
-        FireInstruction::CreateMapType => {
-            let cells = match env.get_thread_latest_n_binded_stated_cells_cloned(thread, 2) {
-                Ok(cells) => cells,
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            };
-
-            let mut types = Vec::new();
-
-            for (cell, part) in cells.iter().zip(["key", "value"]) {
-                match env.get_value_from_cell(cell.value().clone()) {
-                    Ok(FireValue::Box(FireBox::Type(inner))) => types.push(inner),
-                    Ok(_) => {
-                        return Err(FireError::ExpectedType.push(
-                            FireError::new_positioned_message(
-                                format!("the {} of a map type 'map(K, V)' must be a type", part),
-                                instruction_position.clone(),
-                            ),
-                        ));
-                    }
-                    Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-                }
-            }
-
-            let value_type = types.pop().unwrap();
-            let key_type = types.pop().unwrap();
-
-            let map_type = match env.get_cell_from_value(FireValue::Box(FireBox::Type(
-                FireType::Map(Box::new(key_type), Box::new(value_type)),
-            ))) {
-                Ok(cell) => cell,
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            };
-
-            match env.pop_thread_stack_n_times(thread, 2) {
-                Ok(()) => {}
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            }
-
-            match env.push_thread_binded_stated_cell(thread, FireBinded::Mutable(map_type)) {
-                Ok(()) => {}
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            }
-        }
-
         FireInstruction::CreateEmptyModule => {
             let heap_ptr =
                 env.create_heap_value(FireValue::Box(FireBox::Module(FireModule::new_empty())));
@@ -2333,47 +2289,6 @@ pub fn execute_instruction(
             }
         }
 
-        FireInstruction::CreateVectorType => {
-            let cell = match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
-                Ok(cell) => cell,
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            };
-
-            let value = match env.get_value_from_cell(cell.value().clone()) {
-                Ok(value) => value,
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            };
-
-            let inner = match value {
-                FireValue::Box(FireBox::Type(inner)) => inner,
-                _ => {
-                    return Err(
-                        FireError::ExpectedType.push(FireError::new_positioned_message(
-                            "the base of a vector type 'T[]' must be a type".to_string(),
-                            instruction_position.clone(),
-                        )),
-                    );
-                }
-            };
-
-            let vector_type = match env.get_cell_from_value(FireValue::Box(FireBox::Type(
-                FireType::Vector(Box::new(inner)),
-            ))) {
-                Ok(cell) => cell,
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            };
-
-            match env.pop_thread_stack_n_times(thread, 1) {
-                Ok(()) => {}
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            }
-
-            match env.push_thread_binded_stated_cell(thread, FireBinded::Mutable(vector_type)) {
-                Ok(()) => {}
-                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
-            }
-        }
-
         FireInstruction::Convert => {
             match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
                 Ok(target_cell) => {
@@ -2389,6 +2304,55 @@ pub fn execute_instruction(
                                     }
                                 },
                             };
+
+                            // `as vec` / `as map` only check the kind and keep the
+                            // very same value (same reference, same binding).
+                            let container = match &target_value {
+                                FireValue::Box(FireBox::Type(FireType::Vector)) => {
+                                    Some(FireType::Vector)
+                                }
+                                FireValue::Box(FireBox::Type(FireType::Map)) => Some(FireType::Map),
+                                _ => None,
+                            };
+
+                            if let Some(target_type) = container {
+                                let matches =
+                                    match (&target_type, iterable_heap_value(env, &value_cell)) {
+                                        (
+                                            FireType::Vector,
+                                            Some(FireValue::Box(FireBox::Vector(_))),
+                                        ) => true,
+                                        (FireType::Map, Some(FireValue::Box(FireBox::Map(_)))) => {
+                                            true
+                                        }
+                                        _ => false,
+                                    };
+
+                                if !matches {
+                                    let from =
+                                        match env.get_value_from_cell(value_cell.value().clone()) {
+                                            Ok(value) => value,
+                                            Err(e) => return Err(e),
+                                        };
+
+                                    return Err(FireError::InvalidConversion {
+                                        from,
+                                        to: target_type,
+                                    });
+                                }
+
+                                if let Err(e) = env.pop_thread_stack_n_times(thread, 2) {
+                                    return Err(e.push(FireError::InvalidInstruction(instruction)));
+                                }
+
+                                if let Err(e) =
+                                    env.push_thread_binded_stated_cell(thread, value_cell.clone())
+                                {
+                                    return Err(e.push(FireError::InvalidInstruction(instruction)));
+                                }
+
+                                return Ok(None);
+                            }
 
                             let value = match value_cell.value() {
                                 cell => match env.get_value_from_cell(cell.clone()) {

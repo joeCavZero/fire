@@ -274,7 +274,7 @@ fn parse_for_each_name(
     let type_hint = if has_hint {
         ptokens.next();
 
-        match parse_type_expression(ptokens) {
+        match parse_type_hint(ptokens) {
             Ok(type_hint) => Some(type_hint),
             Err(e) => {
                 return Err(e.push(FireError::SyntaxError(

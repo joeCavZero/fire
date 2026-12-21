@@ -104,7 +104,7 @@ pub fn parse_operation_declaration_statement(
 pub fn parse_optional_arrow_return_type(
     ptokens: &mut FirePeekablePositionedToken,
     error_context: &str,
-) -> Result<Option<FirePositioned<FireTypeExpression>>, FireError> {
+) -> Result<Option<FirePositionedTypeHint>, FireError> {
     let has_return_type = match ptokens.peek() {
         Some(token) => match &token.value {
             FireToken::Arrow => true,
@@ -119,7 +119,7 @@ pub fn parse_optional_arrow_return_type(
 
     ptokens.next();
 
-    match parse_type_expression(ptokens) {
+    match parse_type_hint(ptokens) {
         Ok(type_expression) => Ok(Some(type_expression)),
         Err(e) => Err(e.push(FireError::SyntaxError(error_context.to_string()))),
     }

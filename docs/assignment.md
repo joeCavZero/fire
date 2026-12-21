@@ -98,7 +98,7 @@ Anywhere else, `as` always converts:
 var s = 1 as string;
 var p = obj as Point;
 var q = obj as geometry:Point;
-var v = list as int[];
+var v = list as vec;
 f(p as Point);
 p as Point == q;             // expression (conversion), not a declaration
 ```

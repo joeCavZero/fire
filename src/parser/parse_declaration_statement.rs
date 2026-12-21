@@ -150,7 +150,7 @@ pub fn parse_variable_names(
         let type_hint = if matches!(ptokens.peek().map(|t| &t.value), Some(FireToken::Colon)) {
             ptokens.next();
 
-            match parse_type_expression(ptokens) {
+            match parse_type_hint(ptokens) {
                 Ok(type_hint) => Some(type_hint),
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(

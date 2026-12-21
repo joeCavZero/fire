@@ -227,7 +227,7 @@ pub fn parse_function_params_declaration(
         let type_hint = if has_type_hint {
             ptokens.next();
 
-            match parse_type_expression(ptokens) {
+            match parse_type_hint(ptokens) {
                 Ok(type_expression) => Some(type_expression),
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(

@@ -1,53 +1,55 @@
 # Types
 
-## Vector types
+## Runtime types of vectors and maps
 
-A vector type is written `T[]`, for any type `T`:
-
-```fire
-var xs: int[] = [1, 2];
-var grid: int[][];
-var points: Point[];
-var remote: geo:Point[];
-var kinds: type[];
-
-func first(ps: Point[]) -> Point { return ps[0]; }
-
-var v = list as string[];
-var ok = x is int[];
-var t = Point[];             // a type value: no `type` prefix needed
-```
-
-- The same form is used in type hints, parameters, return types (`->`),
-  `type` fields, `as` targets, the operands of `is` / `impls`, and anywhere a
-  type value is written in an expression.
-- **`[int]` is never a type.** It is always a vector holding the type value
-  `int`, for example in `x impls [int, uint]`. Writing `[T]` where a type is
-  expected is an error that suggests `T[]`.
-- **`type [int]` is no longer used**: write `int[]`. (`type T` still works
-  for other type values.)
-- **No fixed size.** Vectors grow freely, so `int[3]`, `Point[2]` and
-  `int[][4]` are errors.
-- Built-in bases (`int[]`, `int[][]`, `type[]`) are constants. For a custom
-  base (`Point[]`, `geo:Point[]`, `Point[][]`) the compiler emits
-  `CreateVectorType`, which checks at runtime that the base is a type: `x[]`
-  where `x` holds `5` fails with `the base of a vector type 'T[]' must be a
-  type`.
-
-## Map types
-
-A map type is written `map(K, V)`: keys of type `K`, values of type `V`.
-`map` is a keyword.
+Vectors and maps have **opaque** runtime types, like `func`: `vec` and `map`.
+A runtime type never says what a vector or a map holds.
 
 ```fire
-var ages: map(string, int) = {"ana" = 31};
-var index: map(int, Point[]) = {};
-func names(m: map(string, int)) -> string[] { return m.keys() as string[]; }
-var copy = data as map(string, int);
-var t = map(string, Point);  // a type value
+var v = list as vec;          // checks that list is a vector
+var m = data as map;          // checks that data is a map
+var ok = x is vec;            // `is` / `impls` take the same type values
+var t = vec;                  // a type value
 ```
 
-Like other type hints, `map(K, V)` in a hint is not checked. Converting with
-`as map(K, V)` checks every entry: each key must already have exactly the type
-`K` (there is no key conversion) and each value must convert to `V`. See
-[maps.md](maps.md).
+- `x as vec` and `x as map` only check the kind and return **the same value**:
+  no copy, no conversion of items, and a `const` stays `const`. Anything else
+  (`{} as vec`, `"abc" as vec`, `[1] as map`) fails with `InvalidConversion`.
+- `vec` and `map` are keywords, like `int` and `func`.
+- `T[]` (`int[]`, `Point[]`, `int[][]`) and `map(K, V)` are not types. Writing
+  them is a syntax error that points to `vec` / `map`.
+- `[int]` is never a type either: it is a vector holding the type value `int`
+  (for example `x impls [int, uint]`).
+
+## Type hints
+
+Type hints (`var x: T`, parameters, `->` return types, `type` fields,
+`for each` variables) have **no effect at runtime**: they document intent.
+Because of that they can say more than a runtime type:
+
+| Hint                      | Meaning                                       |
+|---------------------------|-----------------------------------------------|
+| `int`, `Point`, `geo:Point` | one type                                    |
+| `int\|string`             | either type (a union, any number of `\|`)     |
+| `vec`                     | a vector                                      |
+| `vec[T]`                  | a vector of `T`                               |
+| `map`                     | a map                                         |
+| `map[K -> V]`             | a map from `K` to `V`                         |
+
+`T`, `K` and `V` are hints themselves, so unions and nesting work anywhere:
+
+```fire
+var x: int|string = 1;
+var v: vec[int|string] = [1, "a"];
+var m: map[int|string -> int|f32] = {1 = 2.5};
+var groups: map[string -> vec[int]] = {};
+var maybe: Point|nil = nil;
+
+func names(m: map[string -> int]) -> vec[string] { return m.keys(); }
+func f() -> map[string -> int] { return {"a" = 1}; }
+```
+
+This detailed syntax is **only accepted in type hints**. In `as` and in the
+operands of `is` / `impls` the types are plain: `x as vec[int]`,
+`x is map[string -> int]` and `x as map(string, int)` are syntax errors. In an
+expression `|` stays the bool operator.

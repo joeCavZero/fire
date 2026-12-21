@@ -47,7 +47,7 @@ pub fn parse_function_literal(
     let return_type = if has_return_type {
         ptokens.next();
 
-        match parse_type_expression(ptokens) {
+        match parse_type_hint(ptokens) {
             Ok(type_expression) => Some(type_expression),
             Err(e) => {
                 return Err(e.push(FireError::SyntaxError(

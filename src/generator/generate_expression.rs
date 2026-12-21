@@ -526,72 +526,6 @@ pub fn generate_type_expression(
     match &type_expression.value {
         FireTypeExpression::Custom(expression) => generate_expression(env, context, expression),
 
-        // `T[]`: a constant when `T` is known statically (`int[]`, `int[][]`),
-        // otherwise `T` is evaluated and checked to be a type at runtime.
-        FireTypeExpression::Vector(inner) => match static_type_from_expression(type_expression) {
-            Some(vector_type) => {
-                context.push_const_and_const_instruction(
-                    env,
-                    FireValue::Box(FireBox::Type(vector_type)),
-                    type_expression.position.clone(),
-                );
-
-                Ok(())
-            }
-
-            None => {
-                match generate_type_expression(env, context, inner) {
-                    Ok(()) => {}
-                    Err(e) => {
-                        return Err(e.push(FireError::InvalidState(
-                            "failed while generating vector type".to_string(),
-                        )));
-                    }
-                }
-
-                context.push_positioned_instruction(
-                    FireInstruction::CreateVectorType,
-                    type_expression.position.clone(),
-                );
-
-                Ok(())
-            }
-        },
-
-        // `map(K, V)`: a constant when K and V are known statically, otherwise
-        // both are evaluated and checked to be types at runtime.
-        FireTypeExpression::Map(key, value) => match static_type_from_expression(type_expression) {
-            Some(map_type) => {
-                context.push_const_and_const_instruction(
-                    env,
-                    FireValue::Box(FireBox::Type(map_type)),
-                    type_expression.position.clone(),
-                );
-
-                Ok(())
-            }
-
-            None => {
-                for part in [key, value] {
-                    match generate_type_expression(env, context, part) {
-                        Ok(()) => {}
-                        Err(e) => {
-                            return Err(e.push(FireError::InvalidState(
-                                "failed while generating map type".to_string(),
-                            )));
-                        }
-                    }
-                }
-
-                context.push_positioned_instruction(
-                    FireInstruction::CreateMapType,
-                    type_expression.position.clone(),
-                );
-
-                Ok(())
-            }
-        },
-
         FireTypeExpression::TypeLiteral(literal) => {
             generate_type_literal(env, context, literal, type_expression.position.clone())
         }
@@ -637,19 +571,8 @@ pub fn static_type_from_expression(
         FireTypeExpression::Operation => Some(FireType::Operator),
         FireTypeExpression::Thread => Some(FireType::Thread),
         FireTypeExpression::Any => Some(FireType::Any),
-        FireTypeExpression::Vector(inner) => match static_type_from_expression(inner) {
-            Some(inner_type) => Some(FireType::Vector(Box::new(inner_type))),
-            None => None,
-        },
-        FireTypeExpression::Map(key, value) => {
-            match (
-                static_type_from_expression(key),
-                static_type_from_expression(value),
-            ) {
-                (Some(key), Some(value)) => Some(FireType::Map(Box::new(key), Box::new(value))),
-                _ => None,
-            }
-        }
+        FireTypeExpression::Vector => Some(FireType::Vector),
+        FireTypeExpression::Map => Some(FireType::Map),
         FireTypeExpression::TypeLiteral(_) => Some(FireType::Type),
         FireTypeExpression::Custom(_) => None,
     }

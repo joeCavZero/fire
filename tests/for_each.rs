@@ -108,7 +108,7 @@ fn parses_one_or_two_names() {
     let two = ast_text("for each i, v in xs { }");
     assert!(two.contains("position_name: Some"), "{}", two);
 
-    let hinted = ast_text("for each k: string, v: int[] in m { }");
+    let hinted = ast_text("for each k: string, v: vec[int]|nil in m { }");
     assert_eq!(hinted.matches("type_hint: Some").count(), 2, "{}", hinted);
 
     // `for (` is still the classic for.

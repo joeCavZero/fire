@@ -1,6 +1,6 @@
 //! Native maps: `{key = value}` literals, `m[key]` reads and writes, the
 //! methods `has`, `remove`, `len` and `keys`, insertion order, key rules, the
-//! `map(K, V)` type, and objects that only come from a type construction.
+//! opaque `map` type, and objects that only come from a type construction.
 
 use fire::core::*;
 use fire::lexer::*;
@@ -119,22 +119,26 @@ fn map_literal_syntax_errors() {
 
 #[test]
 fn map_type_hint() {
-    let text = ast_text(r#"var m: map(string, int) = {"a" = 1};"#);
+    let text = ast_text(r#"var m: map[string -> int] = {"a" = 1};"#);
     assert!(text.contains("type_hint: Some"), "{}", text);
     assert!(text.contains("Map("), "{}", text);
 
-    ast_text("var m: map(string, int[]) = {};");
-    ast_text("var m: map(int, map(string, Point)) = {};");
-    ast_text("var f = func(m: map(string, int)) -> map(bool, string) { return {}; };");
+    ast_text("var m: map = {};");
+    ast_text("var m: map[int|string -> int|f32] = {};");
+    ast_text("var m: map[string -> vec[int]] = {};");
+    ast_text("var f = func(m: map[string -> int]) -> map[bool -> string] { return {}; };");
 
-    assert_parse_error("var m: map = {};", "expected '(' after 'map'");
     assert_parse_error(
-        "var m: map(string) = {};",
-        "expected ',' after the key type",
+        "var m: map(string, int) = {};",
+        "'map(K, V)' is not used: a type hint writes 'map[K -> V]'",
     );
     assert_parse_error(
-        "var m: map(string, int = {};",
-        "expected ')' after the value type",
+        "var m: map[string, int] = {};",
+        "expected '->' between the key and value types of 'map[K -> V]'",
+    );
+    assert_parse_error(
+        "var m: map[string -> int = {};",
+        "expected ']' to close 'map[K -> V]'",
     );
 }
 
@@ -343,55 +347,39 @@ fn objects_only_use_dot() {
 // ---------------------------------------------------------------- types
 
 #[test]
-fn map_type_values_and_conversion() {
+fn map_type_is_opaque() {
+    // `as map` only checks the kind and returns the very same map.
     assert_eq!(
-        run_int(
-            r#"var m: map(string, int) = {"a" = 1}; var n = m as map(string, int); return n["a"];"#
-        ),
-        1
+        run_int(r#"var m = {"a" = 1}; var n = m as map; n["b"] = 2; return m.len();"#),
+        2
     );
+    assert_eq!(run_int("var n = {} as map; return n.len();"), 0);
     assert_eq!(
-        run_int("var n = {} as map(string, int); return n.len();"),
-        0
+        run_int(r#"var n = {"a" = true, 1 = "x"} as map; return n.len();"#),
+        2
     );
-    assert_eq!(
-        run_int(r#"var n = {"a" = 1} as map(any, any); return n["a"];"#),
-        1
-    );
-    // Keys must have exactly the key type (no conversion).
+    assert_runtime_error("var n = [1] as map; return 0;", "InvalidConversion");
+    assert_runtime_error(r#"var n = "a" as map; return 0;"#, "InvalidConversion");
+    // A const map stays const through `as`.
     assert_runtime_error(
-        r#"var n = {"a" = 1} as map(int, int); return 0;"#,
-        "InvalidConversion",
-    );
-    assert_runtime_error(
-        "var n = {1 = 1} as map(uint, int); return 0;",
-        "InvalidConversion",
-    );
-    assert_runtime_error(
-        r#"var n = {"a" = true} as map(string, int); return 0;"#,
-        "InvalidConversion",
-    );
-    assert_runtime_error(
-        "var n = [1] as map(int, int); return 0;",
-        "InvalidConversion",
+        r#"const m = {"a" = 1}; var n = m as map; n["a"] = 2; return 0;"#,
+        "CannotMutateImmutable",
     );
 }
 
 #[test]
-fn map_types_with_custom_parts_are_checked_at_runtime() {
-    assert_eq!(
-        run_int(
-            "type Point { var x: int; } var t = map(string, Point); var u = map(int, Point[]); return 1;"
-        ),
-        1
+fn map_item_types_are_only_written_in_hints() {
+    assert_parse_error(
+        "var n = {} as map(string, int);",
+        "'map(K, V)' is not a type: 'as' and is/impls use plain 'map'",
     );
-    assert_runtime_error(
-        "var notAType = 5; var t = map(string, notAType); return 0;",
-        "the value of a map type 'map(K, V)' must be a type",
+    assert_parse_error(
+        "var n = {} as map[string -> int];",
+        "'map[K -> V]' is only written in type hints",
     );
-    assert_runtime_error(
-        "var notAType = 5; var t = map(notAType, int); return 0;",
-        "the key of a map type 'map(K, V)' must be a type",
+    assert_parse_error(
+        "var t = map[string -> int];",
+        "'map[K -> V]' is only written in type hints",
     );
 }
 

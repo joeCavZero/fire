@@ -15,9 +15,10 @@ pub enum FireType {
     String,
 
     Object,
-    Vector(Box<FireType>),
-    /// `map(K, V)`: a map with keys of type K and values of type V.
-    Map(Box<FireType>, Box<FireType>),
+    /// `vec`: any vector. Item types are not part of the runtime type.
+    Vector,
+    /// `map`: any map. Key and value types are not part of the runtime type.
+    Map,
 
     Type,
     Module,
@@ -39,10 +40,6 @@ pub struct FireCustomType {
 impl FireType {
     pub fn equals(&self, rhs: &Self) -> bool {
         match (self, rhs) {
-            (Self::Vector(left), Self::Vector(right)) => left.equals(right),
-            (Self::Map(left_key, left_value), Self::Map(right_key, right_value)) => {
-                left_key.equals(right_key) && left_value.equals(right_value)
-            }
             (Self::Custom(left), Self::Custom(right)) => left.equals(right),
             (Self::Nil, Self::Nil)
             | (Self::Int, Self::Int)
@@ -53,6 +50,8 @@ impl FireType {
             | (Self::Bool, Self::Bool)
             | (Self::String, Self::String)
             | (Self::Object, Self::Object)
+            | (Self::Vector, Self::Vector)
+            | (Self::Map, Self::Map)
             | (Self::Type, Self::Type)
             | (Self::Module, Self::Module)
             | (Self::Function, Self::Function)

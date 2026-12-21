@@ -90,11 +90,11 @@ fn var_list_with_per_name_type_hints() {
     assert_eq!(names(&declaration), vec!["a", "b"]);
     assert!(matches!(
         declaration.names[0].type_hint.as_ref().map(|t| &t.value),
-        Some(FireTypeExpression::Int)
+        Some(FireTypeHint::Type(FireTypeExpression::Int))
     ));
     assert!(matches!(
         declaration.names[1].type_hint.as_ref().map(|t| &t.value),
-        Some(FireTypeExpression::String)
+        Some(FireTypeHint::Type(FireTypeExpression::String))
     ));
     assert_eq!(declaration.values.len(), 2);
 
@@ -465,10 +465,10 @@ fn as_inside_an_expression_always_converts() {
         FireTypeExpression::String
     ));
 
-    let (_, declaration) = variables(single("var s = v as int[];"));
+    let (_, declaration) = variables(single("var s = v as vec;"));
     assert!(matches!(
         conversion_target(&declaration.values[0]),
-        FireTypeExpression::Vector(_)
+        FireTypeExpression::Vector
     ));
 
     // An `as` that does not end the statement with names is a conversion,

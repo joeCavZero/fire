@@ -85,10 +85,6 @@ impl FireValue {
         let from = self.clone();
         let to = target_type.clone();
 
-        fn cell_to_value(cell: &FireCell) -> FireValue {
-            FireValue::Cell(cell.clone())
-        }
-
         fn value_impl_custom_type(value: &FireValue, custom_type: &FireCustomType) -> bool {
             match value {
                 FireValue::Box(FireBox::Object(obj)) => custom_type
@@ -246,39 +242,12 @@ impl FireValue {
                 Ok(FireValue::Box(FireBox::Thread(value)))
             }
 
-            // Vector with inner type check
-            (FireValue::Box(FireBox::Vector(vector)), FireType::Vector(inner_type)) => {
-                if inner_type.equals(&FireType::Any) {
-                    return Ok(FireValue::Box(FireBox::Vector(vector)));
-                }
-
-                for item in &vector.values {
-                    let item_value = cell_to_value(item.value());
-
-                    if item_value.convert((*inner_type).clone()).is_err() {
-                        return Err(FireError::InvalidConversion { from, to });
-                    }
-                }
-
+            // Opaque container types: only the kind is checked, the value is
+            // returned as it is (items are never converted).
+            (FireValue::Box(FireBox::Vector(vector)), FireType::Vector) => {
                 Ok(FireValue::Box(FireBox::Vector(vector)))
             }
-
-            // Map with key and value type checks
-            (FireValue::Box(FireBox::Map(map)), FireType::Map(key_type, value_type)) => {
-                for (key, value) in map.entries() {
-                    if !key_type.equals(&FireType::Any) && !key.has_type(&key_type) {
-                        return Err(FireError::InvalidConversion { from, to });
-                    }
-
-                    if !value_type.equals(&FireType::Any)
-                        && cell_to_value(value.value())
-                            .convert((*value_type).clone())
-                            .is_err()
-                    {
-                        return Err(FireError::InvalidConversion { from, to });
-                    }
-                }
-
+            (FireValue::Box(FireBox::Map(map)), FireType::Map) => {
                 Ok(FireValue::Box(FireBox::Map(map)))
             }
 

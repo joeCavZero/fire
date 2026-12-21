@@ -216,15 +216,6 @@ fn collect_type_children(value: &FireType, children: &mut Vec<FireHeapPtr>) {
             }
         }
 
-        FireType::Vector(inner) => {
-            collect_type_children(inner, children);
-        }
-
-        FireType::Map(key, value) => {
-            collect_type_children(key, children);
-            collect_type_children(value, children);
-        }
-
         _ => {}
     }
 }

@@ -4,12 +4,12 @@
 positions:
 
 ```fire
-for each v in vec { ... }        // value
-for each i, v in vec { ... }     // index, value
+for each v in values { ... }     // value
+for each i, v in values { ... }  // index, value
 for each v in m { ... }          // value
 for each k, v in m { ... }       // key, value
-for each v: int in vec { ... }   // optional type hints (not checked)
-for each k: string, v: int in m { ... }
+for each v: int in values { ... }  // optional type hints (not checked)
+for each k: string, v: vec[int] in m { ... }
 ```
 
 - With one name you always get the **value**. With two names you get the
@@ -26,12 +26,12 @@ loop.
 
 ### Vectors
 
-Each step re-reads the vector's length and then reads `vec[i]`. There is no
+Each step re-reads the vector's length and then reads `values[i]`. There is no
 copy and no lock:
 
 - adding elements during the loop extends it;
 - removing elements during the loop ends it earlier;
-- writing `vec[j]` for a later `j` is seen when the loop gets there.
+- writing `values[j]` for a later `j` is seen when the loop gets there.
 
 ### Maps
 

@@ -9,6 +9,7 @@ pub type FirePositionedAST = FirePositioned<FireAST>;
 pub type FirePositionedStatement = FirePositioned<FireStatement>;
 pub type FirePositionedExpression = FirePositioned<FireExpression>;
 pub type FirePositionedTypeExpression = FirePositioned<FireTypeExpression>;
+pub type FirePositionedTypeHint = FirePositioned<FireTypeHint>;
 
 pub type FirePositionedVariableDeclaration = FirePositioned<FireVariableDeclaration>;
 pub type FirePositionedVariablesDeclaration = FirePositioned<FireVariablesDeclaration>;
@@ -160,7 +161,7 @@ pub enum FireLiteral {
 #[derive(Debug, Clone)]
 pub struct FireVariableDeclaration {
     pub name: FirePositioned<String>,
-    pub type_hint: Option<FirePositionedTypeExpression>,
+    pub type_hint: Option<FirePositionedTypeHint>,
     pub value: Option<FirePositionedExpression>,
 }
 
@@ -177,7 +178,7 @@ pub struct FireVariablesDeclaration {
 #[derive(Debug, Clone)]
 pub struct FireVariableName {
     pub name: FirePositioned<String>,
-    pub type_hint: Option<FirePositionedTypeExpression>,
+    pub type_hint: Option<FirePositionedTypeHint>,
 }
 
 impl FireVariablesDeclaration {
@@ -196,14 +197,14 @@ impl FireVariablesDeclaration {
 pub struct FireFunctionDeclaration {
     pub name: FirePositioned<String>,
     pub params: Vec<FirePositionedFunctionParam>,
-    pub return_type: Option<FirePositionedTypeExpression>,
+    pub return_type: Option<FirePositionedTypeHint>,
     pub body: Vec<FirePositionedStatement>,
 }
 
 #[derive(Debug, Clone)]
 pub struct FireFunctionParam {
     pub name: FirePositioned<String>,
-    pub type_hint: Option<FirePositionedTypeExpression>,
+    pub type_hint: Option<FirePositionedTypeHint>,
     pub variadic: bool,
 }
 
@@ -232,7 +233,7 @@ pub struct FireModuleDeclaration {
 pub struct FireOperationDeclaration {
     pub name: FirePositioned<String>,
     pub params: Vec<FirePositionedFunctionParam>,
-    pub return_type: Option<FirePositionedTypeExpression>,
+    pub return_type: Option<FirePositionedTypeHint>,
     pub body: Vec<FirePositionedStatement>,
 }
 
@@ -364,12 +365,10 @@ pub enum FireTypeExpression {
     String,
 
     Object,
-    Vector(Box<FirePositionedTypeExpression>),
-    /// `map(K, V)`
-    Map(
-        Box<FirePositionedTypeExpression>,
-        Box<FirePositionedTypeExpression>,
-    ),
+    /// `vec`: any vector (opaque at runtime).
+    Vector,
+    /// `map`: any map (opaque at runtime).
+    Map,
 
     Type,
     Module,
@@ -382,6 +381,21 @@ pub enum FireTypeExpression {
     TypeLiteral(FireTypeLiteral),
 }
 
+/// A type hint (`var x: T`, `func(a: T) -> T`). Hints are never checked at
+/// runtime; they only document intent, so they can say more than a runtime
+/// type: unions and item types of vectors and maps.
+#[derive(Debug, Clone)]
+pub enum FireTypeHint {
+    /// One type: `int`, `Point`, `geo:Point`, `func`, plain `vec`, plain `map`...
+    Type(FireTypeExpression),
+    /// `A|B|C`
+    Union(Vec<FirePositionedTypeHint>),
+    /// `vec[T]`
+    Vector(Box<FirePositionedTypeHint>),
+    /// `map[K -> V]`
+    Map(Box<FirePositionedTypeHint>, Box<FirePositionedTypeHint>),
+}
+
 #[derive(Debug, Clone)]
 pub struct FireTypeLiteral {
     pub supers: Vec<FirePositionedExpression>,
@@ -392,7 +406,7 @@ pub struct FireTypeLiteral {
 #[derive(Debug, Clone)]
 pub struct FireFunctionLiteral {
     pub params: Vec<FirePositionedFunctionParam>,
-    pub return_type: Option<FirePositionedTypeExpression>,
+    pub return_type: Option<FirePositionedTypeHint>,
     pub body: Vec<FirePositionedStatement>,
 }
 
@@ -404,7 +418,7 @@ pub struct FireModuleLiteral {
 #[derive(Debug, Clone)]
 pub struct FireOperationLiteral {
     pub params: Vec<FirePositionedFunctionParam>,
-    pub return_type: Option<FirePositionedTypeExpression>,
+    pub return_type: Option<FirePositionedTypeHint>,
     pub body: Vec<FirePositionedStatement>,
 }
 

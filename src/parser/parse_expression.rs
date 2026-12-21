@@ -332,6 +332,15 @@ fn parse_postfix_expression(
 
         match &token.value {
             FireToken::LeftParenthesis => {
+                if let FireExpression::Type(type_expression) = &expr.value {
+                    if let FireTypeExpression::Map = type_expression.value {
+                        return Err(FireError::new_positioned_message(
+                            MAP_CALL_MESSAGE.to_string(),
+                            token.position.clone(),
+                        ));
+                    }
+                }
+
                 expr = match parse_func_call_expression(ptokens, expr) {
                     Ok(expression) => expression,
                     Err(e) => {
@@ -365,17 +374,17 @@ fn parse_postfix_expression(
             }
 
             FireToken::LeftBracket => {
-                if is_vector_type_suffix_ahead(ptokens) || is_type_value(&expr.value) {
-                    expr = match parse_vector_type_value(ptokens, expr) {
-                        Ok(expression) => expression,
-                        Err(e) => {
-                            return Err(e.push(FireError::SyntaxError(
-                                "failed while parsing parse_expression".to_string(),
-                            )));
-                        }
+                // `int[]`, `Point[]`, `vec[int]`, `map[K -> V]`: not type values.
+                if is_type_value(&expr.value) || is_empty_brackets_ahead(ptokens) {
+                    let base = match &expr.value {
+                        FireExpression::Type(type_expression) => type_expression.value.clone(),
+                        _ => FireTypeExpression::Any,
                     };
 
-                    continue;
+                    return Err(match reject_type_value_suffix(ptokens, &base) {
+                        Err(e) => e,
+                        Ok(()) => FireError::SyntaxError("unexpected '['".to_string()),
+                    });
                 }
 
                 expr = match parse_index_expression(ptokens, expr) {
@@ -454,17 +463,6 @@ fn parse_primary_expression(
         }
         FireToken::LeftBracket => return parse_vector_literal(ptokens),
         FireToken::LeftCurlyBrace => return parse_map_literal(ptokens),
-        FireToken::Map => {
-            let position = primary_token.position.clone();
-
-            return match parse_type_expression(ptokens) {
-                Ok(type_expression) => Ok(FirePositioned {
-                    value: FireExpression::Type(type_expression),
-                    position,
-                }),
-                Err(e) => Err(e),
-            };
-        }
         FireToken::Oper => {
             let is_literal = match token_after_current(ptokens) {
                 Some(token) => match &token.value {
@@ -581,6 +579,8 @@ fn parse_bare_type_value_expression(
         FireToken::Func => FireTypeExpression::Function,
         FireToken::Oper => FireTypeExpression::Operation,
         FireToken::Thread => FireTypeExpression::Thread,
+        FireToken::Vec => FireTypeExpression::Vector,
+        FireToken::Map => FireTypeExpression::Map,
         _ => return None,
     };
 
@@ -949,7 +949,7 @@ fn parse_colon_func_call_expression(
 }
 
 /// `[` immediately followed by `]`.
-fn is_vector_type_suffix_ahead(ptokens: &FirePeekablePositionedToken) -> bool {
+fn is_empty_brackets_ahead(ptokens: &FirePeekablePositionedToken) -> bool {
     let mut lookahead = ptokens.clone();
 
     match lookahead.next() {
@@ -965,41 +965,6 @@ fn is_vector_type_suffix_ahead(ptokens: &FirePeekablePositionedToken) -> bool {
 
 fn is_type_value(expression: &FireExpression) -> bool {
     matches!(expression, FireExpression::Type(_))
-}
-
-/// `T[]` in an expression: the vector type of `T`. A type value (`int`,
-/// `int[]`, `type`) stays a static type; any other base (`Point`,
-/// `geo:Point`) becomes a custom type checked at runtime to be a type.
-/// Indexing a type value (`int[3]`) is an error: vector types have no size.
-fn parse_vector_type_value(
-    ptokens: &mut FirePeekablePositionedToken,
-    base: FirePositionedExpression,
-) -> Result<FirePositionedExpression, FireError> {
-    let position = base.position.clone();
-
-    let base_type = match base.value {
-        FireExpression::Type(type_expression) => type_expression,
-        value => FirePositioned {
-            position: position.clone(),
-            value: FireTypeExpression::Custom(Box::new(FirePositioned {
-                position: position.clone(),
-                value,
-            })),
-        },
-    };
-
-    match expect_empty_vector_suffix(ptokens, &base_type.value) {
-        Ok(()) => {}
-        Err(e) => return Err(e),
-    }
-
-    Ok(FirePositioned {
-        position: position.clone(),
-        value: FireExpression::Type(FirePositioned {
-            position,
-            value: FireTypeExpression::Vector(Box::new(base_type)),
-        }),
-    })
 }
 
 fn parse_index_expression(
@@ -1163,7 +1128,7 @@ fn increment_text(token: &FireToken) -> &'static str {
 }
 
 /// The target of a conversion (`value as T`) is always a type expression:
-/// `as int`, `as string[]`, `as Point`, `as geometry:Point[]`.
+/// `as int`, `as vec`, `as map`, `as Point`, `as geometry:Point`.
 fn parse_conversion_target(
     ptokens: &mut FirePeekablePositionedToken,
     as_token: &FirePositionedToken,
