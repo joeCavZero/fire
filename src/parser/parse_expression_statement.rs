@@ -9,12 +9,14 @@ use crate::parser::parser_utils::*;
 ///
 /// - an expression statement: `f(x)`
 /// - an assignment: `a, p.x, v[i], m:n = x, y` and `a, b += x, y` (every compound operator)
+/// - an increment: `x++` / `x--`, sugar for `x += 1` / `x -= 1` (same targets,
+///   so it respects `const` and the custom `__add` / `__sub` operations)
 /// - an `as` declaration: `expr as [const] a [: T] (, b [: T])*`, which is sugar for
 ///   `var a, b = expr` (or `const a, b = expr`): `a` receives the value, the other names nil.
 pub fn parse_expression_statement(
     ptokens: &mut FirePeekablePositionedToken,
 ) -> Result<FirePositionedStatement, FireError> {
-    let first = match parse_expression_before_as_declaration(ptokens) {
+    let first = match parse_statement_level_expression(ptokens) {
         Ok(expression) => expression,
         Err(e) => return Err(with_context(e)),
     };
@@ -25,12 +27,16 @@ pub fn parse_expression_statement(
         return parse_as_declaration(ptokens, first);
     }
 
+    if is_next(ptokens, is_increment_token) {
+        return parse_increment(ptokens, first);
+    }
+
     let mut targets = vec![first];
 
     while is_next(ptokens, |token| matches!(token, FireToken::Comma)) {
         ptokens.next();
 
-        let target = match parse_expression_before_as_declaration(ptokens) {
+        let target = match parse_statement_level_expression(ptokens) {
             Ok(expression) => expression,
             Err(e) => return Err(with_context(e)),
         };
@@ -38,6 +44,14 @@ pub fn parse_expression_statement(
         if is_next(ptokens, |token| matches!(token, FireToken::As)) {
             return Err(FireError::new_positioned_message(
                 "an 'as' declaration takes a single value: write 'value as a, b;'".to_string(),
+                target.position.clone(),
+            ));
+        }
+
+        if is_next(ptokens, is_increment_token) {
+            return Err(FireError::new_positioned_message(
+                "'++' and '--' take a single target: write 'a++; b++;' or 'a, b += 1, 1;'"
+                    .to_string(),
                 target.position.clone(),
             ));
         }
@@ -208,6 +222,88 @@ fn parse_as_declaration(
 
     Ok(FirePositioned {
         value: FireStatement::Declaration(binded),
+        position,
+    })
+}
+
+/// `target++` / `target--` becomes `target += 1` / `target -= 1`.
+fn parse_increment(
+    ptokens: &mut FirePeekablePositionedToken,
+    target: FirePositionedExpression,
+) -> Result<FirePositionedStatement, FireError> {
+    let token = match ptokens.next() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::new_positioned_message(
+                "expected '++' or '--'".to_string(),
+                target.position.clone(),
+            ));
+        }
+    };
+
+    let (operator, text) = match &token.value {
+        FireToken::DoublePlus => (FireAssignOperator::Add, "++"),
+        FireToken::DoubleMinus => (FireAssignOperator::Subtract, "--"),
+        _ => {
+            return Err(FireError::new_positioned_message(
+                "expected '++' or '--'".to_string(),
+                token.position.clone(),
+            ));
+        }
+    };
+
+    if !is_assignable(&target.value) {
+        return Err(FireError::new_positioned_message(
+            format!(
+                "invalid target for '{}': expected a name, 'object.field', 'vector[index]' or 'module:member'",
+                text
+            ),
+            target.position.clone(),
+        ));
+    }
+
+    // `x++` ends the statement (or the `for` step). Anything else after it means
+    // it was used as an operator: `x+++y`, `a--b`, `x++ + 1`.
+    match ptokens.peek() {
+        Some(next) => match &next.value {
+            FireToken::Semicolon | FireToken::RightParenthesis | FireToken::RightCurlyBrace => {}
+            other => {
+                let hint = if text == "--" {
+                    "; to subtract a negative value write 'a - (-b)'"
+                } else {
+                    ""
+                };
+
+                return Err(FireError::new_positioned_message(
+                    format!(
+                        "unexpected {} after 'x{}': '{}' only forms the statement 'x{};'{}",
+                        describe_token(other),
+                        text,
+                        text,
+                        text,
+                        hint
+                    ),
+                    next.position.clone(),
+                ));
+            }
+        },
+        None => {}
+    }
+
+    let position = target.position.clone();
+
+    Ok(FirePositioned {
+        value: FireStatement::Assign(FireAssignStatement {
+            operator,
+            targets: vec![target],
+            values: vec![FirePositioned {
+                value: FireExpression::Literal(FirePositioned {
+                    value: FireLiteral::Int(1),
+                    position: token.position.clone(),
+                }),
+                position: token.position.clone(),
+            }],
+        }),
         position,
     })
 }

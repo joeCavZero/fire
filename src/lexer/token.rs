@@ -50,6 +50,11 @@ pub enum FireToken {
     SlashEquals,
     PercentEquals,
 
+    // `++` / `--`: only the statements `x++;` / `x--;` (sugar for `+= 1` / `-= 1`).
+    // Always one token, so `--x`, `a--b` and `x+++y` are syntax errors.
+    DoublePlus,
+    DoubleMinus,
+
     DoubleDot,
 
     TripleDot,
@@ -133,6 +138,9 @@ impl FireToken {
             "**=" => Some(Self::DoubleAsteriskEquals),
             "/=" => Some(Self::SlashEquals),
             "%=" => Some(Self::PercentEquals),
+
+            "++" => Some(Self::DoublePlus),
+            "--" => Some(Self::DoubleMinus),
 
             ".." => Some(Self::DoubleDot),
 

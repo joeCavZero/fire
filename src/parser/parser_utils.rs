@@ -173,6 +173,8 @@ pub fn describe_token(token: &FireToken) -> String {
         FireToken::DoubleAsteriskEquals => "**=",
         FireToken::SlashEquals => "/=",
         FireToken::PercentEquals => "%=",
+        FireToken::DoublePlus => "++",
+        FireToken::DoubleMinus => "--",
         FireToken::DoubleDot => "..",
         FireToken::TripleDot => "...",
         FireToken::Ampersand => "&",

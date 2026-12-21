@@ -18,9 +18,11 @@ pub fn parse_expression(
     parse_expression_bp(ptokens, 0, false)
 }
 
-/// Parses the value of an expression statement: stops before an `as` that
-/// starts an `as` declaration (`expr as name, ...;`). Any other `as` converts.
-pub fn parse_expression_before_as_declaration(
+/// Parses the first part of an expression statement (`statement_level`): stops
+/// before an `as` that starts an `as` declaration (`expr as name, ...;`) and
+/// before a `++` / `--`, which the statement parser handles. Any other `as`
+/// converts, and `++` / `--` anywhere else are syntax errors.
+pub fn parse_statement_level_expression(
     ptokens: &mut FirePeekablePositionedToken,
 ) -> Result<FirePositionedExpression, FireError> {
     parse_expression_bp(ptokens, 0, true)
@@ -29,9 +31,9 @@ pub fn parse_expression_before_as_declaration(
 fn parse_expression_bp(
     ptokens: &mut FirePeekablePositionedToken,
     min_bp: u8,
-    stop_at_as_declaration: bool,
+    statement_level: bool,
 ) -> Result<FirePositionedExpression, FireError> {
-    let mut left = match parse_prefix_expression(ptokens, stop_at_as_declaration) {
+    let mut left = match parse_prefix_expression(ptokens, statement_level) {
         Ok(expr) => expr,
         Err(e) => {
             return Err(e.push(FireError::SyntaxError(
@@ -41,6 +43,23 @@ fn parse_expression_bp(
     };
 
     loop {
+        if let Some(token) = ptokens.peek() {
+            if is_increment_token(&token.value) {
+                if statement_level {
+                    break;
+                }
+
+                return Err(FireError::new_positioned_message(
+                    format!(
+                        "{} can only be used as a statement ('x{};'), not inside an expression",
+                        describe_token(&token.value),
+                        increment_text(&token.value)
+                    ),
+                    token.position.clone(),
+                ));
+            }
+        }
+
         // An identifier (or `oper` literal) right after a complete expression is
         // always an infix operation call: `a is b`. Statements end only at ';'.
         let operation_token = match ptokens.peek() {
@@ -67,8 +86,7 @@ fn parse_expression_bp(
                 }
             };
 
-            let right = match parse_expression_bp(ptokens, operation_bp + 1, stop_at_as_declaration)
-            {
+            let right = match parse_expression_bp(ptokens, operation_bp + 1, statement_level) {
                 Ok(expression) => expression,
                 Err(e) => {
                     return Err(e.push(infix_operation_hint(&operation_token)).push(
@@ -106,7 +124,7 @@ fn parse_expression_bp(
             _ => false,
         };
 
-        if is_as && stop_at_as_declaration && is_as_declaration_ahead(ptokens) {
+        if is_as && statement_level && is_as_declaration_ahead(ptokens) {
             break;
         }
 
@@ -142,7 +160,7 @@ fn parse_expression_bp(
             continue;
         }
 
-        let right = match parse_expression_bp(ptokens, right_bp, stop_at_as_declaration) {
+        let right = match parse_expression_bp(ptokens, right_bp, statement_level) {
             Ok(expr) => expr,
             Err(e) => {
                 return Err(e.push(FireError::SyntaxError(
@@ -168,7 +186,7 @@ fn parse_expression_bp(
 
 fn parse_prefix_expression(
     ptokens: &mut FirePeekablePositionedToken,
-    stop_at_as_declaration: bool,
+    statement_level: bool,
 ) -> Result<FirePositionedExpression, FireError> {
     let token = match ptokens.peek() {
         Some(t) => *t,
@@ -178,10 +196,21 @@ fn parse_prefix_expression(
     };
 
     match &token.value {
+        FireToken::DoublePlus => Err(FireError::new_positioned_message(
+            "'++' is not a prefix operator: write the statement 'x++;'".to_string(),
+            token.position.clone(),
+        )),
+
+        FireToken::DoubleMinus => Err(FireError::new_positioned_message(
+            "'--' is not a prefix operator: write the statement 'x--;', or '-(-x)' for a double negation"
+                .to_string(),
+            token.position.clone(),
+        )),
+
         FireToken::Minus => {
             ptokens.next();
 
-            let value = match parse_expression_bp(ptokens, 13, stop_at_as_declaration) {
+            let value = match parse_expression_bp(ptokens, 13, statement_level) {
                 Ok(expr) => expr,
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(
@@ -202,7 +231,7 @@ fn parse_prefix_expression(
         FireToken::Exclamation => {
             ptokens.next();
 
-            let value = match parse_expression_bp(ptokens, 13, stop_at_as_declaration) {
+            let value = match parse_expression_bp(ptokens, 13, statement_level) {
                 Ok(expr) => expr,
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(
@@ -223,7 +252,7 @@ fn parse_prefix_expression(
         FireToken::Try => {
             ptokens.next();
 
-            let value = match parse_expression_bp(ptokens, 0, stop_at_as_declaration) {
+            let value = match parse_expression_bp(ptokens, 0, statement_level) {
                 Ok(expression) => expression,
                 Err(e) => {
                     return Err(e.push(FireError::SyntaxError(
@@ -243,7 +272,7 @@ fn parse_prefix_expression(
             let elsing = if has_else {
                 ptokens.next();
 
-                match parse_expression_bp(ptokens, 0, stop_at_as_declaration) {
+                match parse_expression_bp(ptokens, 0, statement_level) {
                     Ok(expression) => Some(Box::new(expression)),
                     Err(e) => {
                         return Err(e.push(FireError::SyntaxError(
@@ -964,6 +993,17 @@ fn infix_operation_hint(operation_token: &FirePositionedToken) -> FireError {
         ),
         operation_token.position.clone(),
     )
+}
+
+pub fn is_increment_token(token: &FireToken) -> bool {
+    matches!(token, FireToken::DoublePlus | FireToken::DoubleMinus)
+}
+
+fn increment_text(token: &FireToken) -> &'static str {
+    match token {
+        FireToken::DoubleMinus => "--",
+        _ => "++",
+    }
 }
 
 /// The target of a conversion (`value as T`) is always a type expression:

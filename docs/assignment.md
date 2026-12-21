@@ -1,29 +1,28 @@
-# Declaração e atribuição
+# Declaration and assignment
 
-Todo statement abaixo termina em `;`.
+Every statement below ends with `;`.
 
-## Declaração de variáveis
+## Variable declarations
 
 ```fire
 var a, b = 10, 20;
-var a: int, b: string = 1, "oi";   // type hint por nome
-var x, y;                          // ambos nil
-const a, b = 1;                    // b é uma constante nil
+var a: int, b: string = 1, "hi";   // one type hint per name
+var x, y;                          // both nil
+const a, b = 1;                    // b is a nil constant
 ```
 
-- **Valores faltando** viram `nil`, inclusive em `const` (a constante é `nil`).
-  `const` continua exigindo `=`: `const a, b;` é erro.
-- **Valores sobrando** são erro de compilação:
+- **Missing values** are `nil`, also for `const` (the constant is `nil`).
+  `const` still requires `=`: `const a, b;` is an error.
+- **Extra values** are a compile error:
   `var a, b = 1, 2, 3;` → `too many values: 2 names but 3 values`.
-  Motivo: funções retornam um único valor, então um valor a mais nunca é
-  necessário e quase sempre é engano. O erro aponta o primeiro valor sobrando.
-- Todos os valores são avaliados, da esquerda para a direita, **antes** de
-  qualquer nome existir. Com sombreamento, `var a, b = b, a;` lê o `a` e o `b`
-  de fora.
-- Vale igual em funções, script, modo programa (globais), corpos de `mod` e
-  corpos de `type` (cada nome vira um campo).
+  Functions return a single value, so an extra value is never needed and is
+  almost always a mistake. The error points at the first extra value.
+- Every value is evaluated, left to right, **before** any name exists. With
+  shadowing, `var a, b = b, a;` reads the outer `a` and `b`.
+- The same rules apply in functions, scripts, program mode (globals), `mod`
+  bodies and `type` bodies (each name becomes a field).
 
-## Atribuição múltipla
+## Multiple assignment
 
 ```fire
 a, b = b, a;                 // swap
@@ -31,33 +30,55 @@ x, p.x, v[i], m:n = 1, 2, 3, 4;
 a, b = 1;                    // b = nil
 ```
 
-- Alvos válidos: `x`, `objeto.campo`, `vetor[indice]`, `modulo:membro`.
-- O lado direito é avaliado inteiro (da esquerda para a direita) antes da
-  primeira atribuição. Depois os alvos são atribuídos da esquerda para a
-  direita, e o objeto/índice de cada alvo é avaliado na vez dele:
-  `i, v[i] = 1, 9;` atribui `i = 1` e depois `v[1] = 9`.
-- Valores faltando viram `nil`; valores sobrando são erro (como na declaração).
-- `a, b;` sem `=` é erro.
+- Valid targets: `x`, `object.field`, `vector[index]`, `module:member`.
+- The whole right-hand side is evaluated (left to right) before the first
+  assignment. Targets are then assigned left to right, and each target's
+  object/index is evaluated at its turn: `i, v[i] = 1, 9;` assigns `i = 1`
+  and then `v[1] = 9`.
+- Missing values are `nil`; extra values are an error (as in declarations).
+- `a, b;` without `=` is an error.
 
-## Atribuição composta múltipla
+## Multiple compound assignment
 
 ```fire
 a, b += 1, 2;     // a += 1; b += 2
 ```
 
-Vale para `+=`, `-=`, `*=`, `/=`, `**=` e `%=`. Exige exatamente um valor por
-alvo (`a, b += 1;` é erro: não há valor neutro razoável para completar). Os
-valores também são todos avaliados antes: `a, b += b, a;` usa os valores
-antigos de `a` e `b`.
+Works with `+=`, `-=`, `*=`, `/=`, `**=` and `%=`. It needs exactly one value
+per target (`a, b += 1;` is an error: there is no sensible value to fill the
+gap with). All values are evaluated first as well: `a, b += b, a;` uses the
+old values of `a` and `b`.
 
-## Retorno
+## Increment and decrement
 
-Funções retornam um único valor. `return a, b;` é erro; retorne um vetor ou
-objeto.
+```fire
+i++;                          // i += 1;
+i--;                          // i -= 1;
+o.count++; v[0]--; m:total++;
+for (var i = 0; i < n; i++) { }
+```
 
-## `as` como statement
+- `x++;` and `x--;` are statements, sugar for `x += 1;` and `x -= 1;`. They
+  accept the same targets as assignment, so they respect `const` (including
+  deep const) and go through the custom `__add` / `__sub` operations.
+- Postfix only, and only as a statement or as a `for` step.
+- `++` and `--` are always a single token. These are syntax errors, each with
+  its own message:
+  - `--x;` / `++x;`: not prefix operators.
+  - `var y = i++;`, `f(i++);`, `return i--;`: not expressions.
+  - `a--b;`: write `a - (-b)` to subtract a negative value.
+  - `x+++y;`, `x++ + 1;`: nothing may follow `x++`.
+  - `a, b++;`: one target only (write `a, b += 1, 1;`).
+- Double negation is written `-(-x)`.
 
-Açúcar de declaração:
+## Return
+
+Functions return a single value. `return a, b;` is an error; return a vector
+or an object instead.
+
+## `as` as a statement
+
+Declaration sugar:
 
 ```fire
 import("io") as io;          // var io = import("io");
@@ -65,28 +86,28 @@ import("io") as const io;    // const io = import("io");
 foo() as a, b: int;          // var a, b: int = foo();  (b = nil)
 ```
 
-Um statement é uma declaração `as` quando termina exatamente em
-`as [const] nome [: T] (, nome [: T])* ;`. O valor à esquerda é uma única
-expressão (`x, y as a;` é erro).
+A statement is an `as` declaration when it ends exactly in
+`as [const] name [: T] (, name [: T])* ;`. The left side is a single
+expression (`x, y as a;` is an error).
 
-## `as` em expressão: conversão
+## `as` in an expression: conversion
 
-Fora dessa forma, `as` sempre converte:
+Anywhere else, `as` always converts:
 
 ```fire
 var s = 1 as string;
 var p = obj as Point;
-var q = obj as geometria:Point;
-var v = lista as [int];
+var q = obj as geometry:Point;
+var v = list as [int];
 f(p as Point);
-p as Point == q;             // expressão (conversão), não declaração
+p as Point == q;             // expression (conversion), not a declaration
 ```
 
-O destino é sempre uma **expressão de tipo**, escrita uma única forma:
-`as string`, nunca `as type string` (erro com mensagem). `as type` sozinho
-converte para o tipo `type`. Chamadas e valores arbitrários não são destino
-(`x as get_type()` é erro).
+The target is always a **type expression**, written in a single form:
+`as string`, never `as type string` (an error with a message). `as type` alone
+converts to the type `type`. Calls and arbitrary values are not targets
+(`x as get_type()` is an error).
 
-Observação: `p as Point;` sozinho é a forma de declaração (declara `Point`),
-porque é exatamente `expr as nome;`. Para converter, use o resultado numa
-expressão: `var q = p as Point;`.
+Note: `p as Point;` on its own is the declaration form (it declares `Point`),
+because it is exactly `expr as name;`. To convert, use the result in an
+expression: `var q = p as Point;`.
