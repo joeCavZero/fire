@@ -244,7 +244,7 @@ fn map_keys_and_values() {
     ));
     assert_eq!(
         run_int(
-            "var s = 0; for each k, v in {1 = 10, 2 = 20, true = 0} { if k != true { s += k * v; } } return s;"
+            "var s = 0; for each k, v in {1 = 10, 2 = 20, true = 0} { if v != 0 { s += k * v; } } return s;"
         ),
         50
     );

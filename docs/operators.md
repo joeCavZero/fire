@@ -22,9 +22,36 @@ to `== != < <= > >=`.
 An `int` raised to a negative exponent is an error, because the result would
 not be an `int`. Convert first: `(x as f32) ** (n as f32)`.
 
-Equality between values of unrelated kinds is not an error: it is `false`
-(`1 == nil`, `1 == "1"` and `true == 1` are all `false`, and `!=` is `true`).
 Ordering values that have no order (`1 < "a"`, `true > false`) is an error.
+
+## Equality
+
+`==` and `!=` are strongly typed: comparing values of two different types is a
+runtime error, never `false`.
+
+```fire
+1 == 1.0;           // error: cannot apply '==' to int and f32
+1 == "1";           // error: cannot compare int and string with '=='
+true != 1;          // error: cannot compare bool and int with '!='
+1 == 1;             // true
+"a" != "b";         // true
+```
+
+The one exception is `nil`: any value may be compared with `nil`. Only `nil`
+equals `nil`, so `x == nil` is `true` exactly when `x` is nil, whatever the
+type of `x` (vectors, maps, objects and functions included).
+
+```fire
+1 == nil;           // false
+[1] != nil;         // true
+nil == nil;         // true
+```
+
+`match` compares its value with each arm using `==`, so an arm of a different
+type than the value (other than `nil`) is the same error.
+
+Values without a built-in equality (vectors, maps, objects, functions...) are
+an error with `==` unless the host provides a custom equality operation.
 
 ### Strings
 
@@ -85,25 +112,63 @@ fallback is a unary expression: `try f() else 0 == 0` is
 `(try f() else 0) == 0`, and `try f() else -1` works. Use parentheses for a
 larger fallback: `try f() else (a + b)`.
 
+## Precedence of comparisons
+
+As in C, Java, Rust and JavaScript, the ordering comparisons `<`, `<=`, `>`,
+`>=` bind tighter than the equality comparisons `==` and `!=`:
+
+```fire
+1 < 2 == true;      // (1 < 2) == true
+a < b != c > d;     // (a < b) != (c > d)
+```
+
+From loosest to tightest:
+
+| Operators                 | Notes                              |
+|---------------------------|------------------------------------|
+| `\|\|` `\|`                | loosest                            |
+| `&&` `&`                  |                                    |
+| `==` `!=`                 | do not chain                       |
+| `<` `<=` `>` `>=`         | chain                              |
+| `a op b`                  | infix operation call (`x is int`)  |
+| `..`                      |                                    |
+| `+` `-`                   |                                    |
+| `*` `/` `%`               |                                    |
+| `as`                      |                                    |
+| unary `-` `!`             |                                    |
+| `**`                      | tightest, right associative        |
+
+`-a ** 2` is `-(a ** 2)`, and `-1 as uint` is `(-1) as uint`.
+
+## Equality does not chain
+
+`a == b == c` (or any mix of `==` and `!=`) is a parse error: it would either
+compare `a == b` (a bool) with `c` or mean `a == b & b == c`, and neither is
+obvious. Write what you mean:
+
+```fire
+a == b == c;        // error: equality comparisons do not chain
+(a == b) == c;      // compare the result of a == b with c
+a == b & b == c;    // all three equal
+```
+
 ## Chained comparisons
 
-Comparisons can be chained with any combination of `<`, `<=`, `>`, `>=`, `==`
-and `!=`:
+The ordering comparisons `<`, `<=`, `>` and `>=` can be chained in any
+combination:
 
 ```fire
 a < b < c;          // a < b & b < c
 lo <= x < hi;       // lo <= x & x < hi
-a == b == c;        // a == b & b == c
-1 < 2 == 2 != 3;    // 1 < 2 & 2 == 2 & 2 != 3
+0 <= i < n >= 1;    // 0 <= i & i < n & n >= 1
 ```
 
 - Each operand is evaluated once, from left to right: in `1 < f() < 3`, `f`
   is called a single time.
 - Like `&`, a chain does not short-circuit: every operand is evaluated and
   every comparison is made, even when an earlier one is already false.
-- Each comparison only compares its two neighbours. `1 == 1 == true` is
-  `1 == 1 & 1 == true`, which is `false`. Use parentheses to compare a
-  comparison's result: `(1 == 1) == true`.
+- Each comparison only compares its two neighbours.
+- A chain ends at `==` or `!=`: `1 < 2 < 3 == true` is `(1 < 2 < 3) == true`.
 - Comparisons bind tighter than `&`, `|`, `&&` and `||`, and looser than
   arithmetic and `..`: `a < b + 1 < c && ok` is `((a < b + 1) & (b + 1 < c)) && ok`.
 - Chains are evaluated at runtime, so they work with any values, not only

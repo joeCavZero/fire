@@ -1,6 +1,6 @@
 //! Operators without implicit conversion, without native bitwise operators,
-//! and with chained comparisons (`a < b < c` means `a < b & b < c`, with `b`
-//! evaluated once).
+//! with strongly typed equality, and with chained ordering comparisons
+//! (`a < b < c` means `a < b & b < c`, with `b` evaluated once).
 
 use fire::core::*;
 use fire::lexer::*;
@@ -152,12 +152,64 @@ fn mixed_numeric_equality_and_ordering_are_errors() {
 }
 
 #[test]
-fn equality_between_other_kinds_is_false() {
+fn equality_between_different_types_is_an_error() {
+    assert_runtime_error("return 1 == 1.0;", "cannot apply '==' to int and f32");
+    assert_runtime_error(
+        r#"return 1 == "1";"#,
+        "cannot compare int and string with '=='",
+    );
+    assert_runtime_error("return true == 1;", "cannot compare bool and int with '=='");
+    assert_runtime_error(
+        r#"return "a" != false;"#,
+        "cannot compare string and bool with '!='",
+    );
+    assert_runtime_error(
+        r#"var t = int; return t == "int";"#,
+        "cannot compare type and string with '=='",
+    );
+    assert_runtime_error(
+        r#"var a = 1; var b = "1"; return a == b;"#,
+        "cannot compare int and string with '=='",
+    );
+}
+
+#[test]
+fn equality_with_nil_is_allowed_for_any_value() {
     assert!(!run_bool("return 1 == nil;"));
     assert!(run_bool("return 1 != nil;"));
-    assert!(!run_bool(r#"return 1 == "1";"#));
-    assert!(!run_bool("return true == 1;"));
+    assert!(!run_bool(r#"return nil == "a";"#));
     assert!(run_bool("return nil == nil;"));
+    assert!(!run_bool("return nil != nil;"));
+    assert!(!run_bool("return [1] == nil;"));
+    assert!(run_bool(r#"return {"a" = 1} != nil;"#));
+    assert!(!run_bool("var f = func() { return 1; }; return f == nil;"));
+    assert!(run_bool("type P { var x; } return P:{x = 1} != nil;"));
+    assert!(run_bool("var x; return x == nil;"));
+}
+
+#[test]
+fn match_arms_use_the_same_equality() {
+    assert_eq!(
+        run_int("var x = 2; match x { 1 { return 10; } 2 { return 20; } else { return 0; } }"),
+        20
+    );
+    assert_eq!(
+        run_int("var x; match x { 1 { return 10; } nil { return 30; } else { return 0; } }"),
+        30
+    );
+    assert_runtime_error(
+        r#"var x = 2; match x { "2" { return 1; } else { return 0; } }"#,
+        "cannot compare int and string with '=='",
+    );
+}
+
+#[test]
+fn equality_of_same_types_still_works() {
+    assert!(run_bool("return 1 == 1;"));
+    assert!(run_bool(r#"return "a" != "b";"#));
+    assert!(run_bool("return true == true;"));
+    assert!(run_bool("return 2u == 2u;"));
+    assert!(run_bool("var t = int; return t == int;"));
 }
 
 #[test]
@@ -214,6 +266,63 @@ fn chain_parses_as_one_node() {
 
     let grouped = ast_text("return (1 < 2) == true;");
     assert!(!grouped.contains("ComparisonChain"), "{}", grouped);
+
+    // Only <, <=, >, >= chain: `==` / `!=` around them are ordinary operators.
+    let mixed = ast_text("return 1 < 2 == true;");
+    assert!(!mixed.contains("ComparisonChain"), "{}", mixed);
+}
+
+#[test]
+fn ordering_binds_tighter_than_equality() {
+    // `1 < 2 == true` is `(1 < 2) == true`, as in C, Java, Rust and JS.
+    assert!(run_bool("return 1 < 2 == true;"));
+    assert!(run_bool("return 2 < 1 == false;"));
+    assert!(run_bool("return true == 1 < 2;"));
+    assert!(run_bool("return 1 < 2 != 2 < 1;"));
+    assert!(run_bool("return 1 < 2 < 3 == true;"));
+    assert!(run_bool("return false != 3 > 2 >= 2;"));
+
+    // `(a < b) == (c > d)`: the equality's left operand (printed before its
+    // operator) holds `<`, its right operand holds `>`.
+    let text = ast_text("return a < b == c > d;");
+    let less = text.find("operator: LessThan").expect("'<'");
+    let equals = text.find("operator: Equals").expect("'=='");
+    let greater = text.find("operator: GreaterThan").expect("'>'");
+    assert!(less < equals && equals < greater, "{}", text);
+    assert!(!text.contains("ComparisonChain"), "{}", text);
+}
+
+#[test]
+fn equality_does_not_chain() {
+    for (source, column) in [
+        ("return 1 == 1 == 1;", 15),
+        ("return 1 != 2 != 1;", 15),
+        ("return 1 == 1 != true;", 15),
+        ("return a < b == c == d;", 19),
+        ("return x & 1 == 1 == 1;", 19),
+    ] {
+        let text = match script(source) {
+            Ok(ast) => panic!("expected {:?} to fail, got {:?}", source, ast),
+            Err(e) => format!("{:?}", e),
+        };
+
+        assert!(
+            text.contains("equality comparisons do not chain"),
+            "{}",
+            text
+        );
+        assert!(
+            text.contains(&format!("line: 1, column: Some({}) }}", column)),
+            "expected column {} for {:?}: {}",
+            column,
+            source,
+            text
+        );
+    }
+
+    // Parenthesized, the result of one equality is compared with another value.
+    assert!(run_bool("return (1 == 1) == true;"));
+    assert!(run_bool("return 1 == 1 & 1 == 1;"));
 }
 
 #[test]
@@ -221,7 +330,7 @@ fn chain_binds_tighter_than_logical_operators() {
     let text = ast_text("return a < b < c & d == e;");
     assert_eq!(text.matches("ComparisonChain").count(), 1, "{}", text);
     assert!(run_bool("return 1 < 2 < 3 & 4 == 4;"));
-    assert!(run_bool("return 3 < 2 < 1 || 1 + 1 == 2 == 4 / 2;"));
+    assert!(run_bool("return 3 < 2 < 1 || 1 + 1 == 4 / 2;"));
 }
 
 #[test]
@@ -235,14 +344,9 @@ fn chain_means_pairwise_and() {
 }
 
 #[test]
-fn chain_mixes_every_comparison_operator() {
-    assert!(run_bool("return 1 == 1 == 1;"));
-    assert!(!run_bool("return 1 == 1 == 2;"));
-    assert!(run_bool("return 1 != 2 != 1;"));
-    assert!(run_bool("return 1 < 2 == 2 != 3 > 0 >= 0 <= 5;"));
-    assert!(!run_bool("return 1 < 2 == 3;"));
-    // `a == b == c` compares b with c, not `a == b` with c.
-    assert!(!run_bool("return 1 == 1 == true;"));
+fn chain_mixes_every_ordering_operator() {
+    assert!(run_bool("return 1 < 2 <= 2 > 0 >= 0 <= 5;"));
+    assert!(!run_bool("return 1 < 2 <= 2 > 3 >= 0;"));
 }
 
 #[test]

@@ -1395,13 +1395,43 @@ fn execute_binary_equals_operation(
         }
     };
 
-    if let Some(error) = mixed_numeric_value_error(if invert { "!=" } else { "==" }, &left, &right)
-    {
+    let operator = if invert { "!=" } else { "==" };
+
+    // Any value may be compared with nil: only nil equals nil.
+    let left_is_nil = matches!(left, FireValue::Cell(FireCell::Nil));
+    let right_is_nil = matches!(right, FireValue::Cell(FireCell::Nil));
+
+    if left_is_nil || right_is_nil {
+        let result = (left_is_nil && right_is_nil) != invert;
+
+        return match push_thread_operation_result(
+            env,
+            thread,
+            instruction,
+            2,
+            FireCell::Bool(result),
+        ) {
+            Ok(()) => Ok(true),
+            Err(e) => Err(e),
+        };
+    }
+
+    if let Some(error) = mixed_numeric_value_error(operator, &left, &right) {
         return Err(error);
     }
 
     if !value_supports_builtin_equals(&left) || !value_supports_builtin_equals(&right) {
         return Ok(false);
+    }
+
+    let left_kind = value_kind_name(&left);
+    let right_kind = value_kind_name(&right);
+
+    if left_kind != right_kind {
+        return Err(FireError::UnsupportedOperation(format!(
+            "cannot compare {} and {} with '{}': equality needs two values of the same type (only nil compares with anything); convert one side with 'as'",
+            left_kind, right_kind, operator
+        )));
     }
 
     let result = if invert {

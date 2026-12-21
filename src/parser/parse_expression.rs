@@ -72,7 +72,7 @@ fn parse_expression_bp(
         };
 
         if let Some(operation_token) = operation_token {
-            let operation_bp = 7;
+            let operation_bp = OPERATION_BP;
 
             if operation_bp < min_bp {
                 break;
@@ -172,7 +172,13 @@ fn parse_expression_bp(
 
         let pos = left.position.clone();
 
-        if is_comparison_operator(&op) && is_next_comparison(ptokens) {
+        if is_equality_operator(&op) {
+            if let Some(error) = equality_chain_error(ptokens) {
+                return Err(error);
+            }
+        }
+
+        if is_ordering_operator(&op) && is_next_ordering(ptokens) {
             left = match parse_comparison_chain(ptokens, left, op, right, right_bp, statement_level)
             {
                 Ok(chain) => chain,
@@ -745,30 +751,58 @@ pub fn binary_operator_from_token(token: &FireToken) -> Option<FireBinaryOperato
     }
 }
 
-fn is_comparison_operator(operator: &FireBinaryOperator) -> bool {
+/// The ordering comparisons, the only ones that chain: `a < b <= c`.
+fn is_ordering_operator(operator: &FireBinaryOperator) -> bool {
     matches!(
         operator,
-        FireBinaryOperator::Equals
-            | FireBinaryOperator::NotEquals
-            | FireBinaryOperator::GreaterThan
+        FireBinaryOperator::GreaterThan
             | FireBinaryOperator::GreaterEqualsThan
             | FireBinaryOperator::LessThan
             | FireBinaryOperator::LessEqualsThan
     )
 }
 
-fn is_next_comparison(ptokens: &mut FirePeekablePositionedToken) -> bool {
+fn is_equality_operator(operator: &FireBinaryOperator) -> bool {
+    matches!(
+        operator,
+        FireBinaryOperator::Equals | FireBinaryOperator::NotEquals
+    )
+}
+
+fn is_next_ordering(ptokens: &mut FirePeekablePositionedToken) -> bool {
     match ptokens.peek() {
         Some(token) => match binary_operator_from_token(&token.value) {
-            Some(operator) => is_comparison_operator(&operator),
+            Some(operator) => is_ordering_operator(&operator),
             None => false,
         },
         None => false,
     }
 }
 
-/// Continues `first operator second` with every following comparison:
-/// `a < b <= c == d` becomes one `ComparisonChain`.
+/// `a == b == c` (or any mix of `==` / `!=`) is an error: write
+/// `(a == b) == c` or `a == b & b == c`.
+fn equality_chain_error(ptokens: &mut FirePeekablePositionedToken) -> Option<FireError> {
+    let token = match ptokens.peek() {
+        Some(token) => *token,
+        None => return None,
+    };
+
+    match binary_operator_from_token(&token.value) {
+        Some(operator) if is_equality_operator(&operator) => {}
+        _ => return None,
+    }
+
+    Some(FireError::new_positioned_message(
+        format!(
+            "{} cannot follow another '==' or '!=': equality comparisons do not chain. Write '(a == b) == c' to compare the result, or 'a == b & b == c' to compare all three",
+            describe_token(&token.value)
+        ),
+        token.position.clone(),
+    ))
+}
+
+/// Continues `first operator second` with every following ordering
+/// comparison: `a < b <= c > d` becomes one `ComparisonChain`.
 fn parse_comparison_chain(
     ptokens: &mut FirePeekablePositionedToken,
     first: FirePositionedExpression,
@@ -781,7 +815,7 @@ fn parse_comparison_chain(
     let mut operands = vec![first, second];
     let mut operators = vec![operator];
 
-    while is_next_comparison(ptokens) {
+    while is_next_ordering(ptokens) {
         let operator = match ptokens.next() {
             Some(token) => match binary_operator_from_token(&token.value) {
                 Some(operator) => operator,
@@ -813,24 +847,26 @@ fn binary_binding_power(op: &FireBinaryOperator) -> (u8, u8) {
         FireBinaryOperator::ShortCircuitOr | FireBinaryOperator::NonShortCircuitOr => (2, 3),
         FireBinaryOperator::ShortCircuitAnd | FireBinaryOperator::NonShortCircuitAnd => (4, 5),
 
-        FireBinaryOperator::Equals
-        | FireBinaryOperator::NotEquals
-        | FireBinaryOperator::GreaterThan
+        FireBinaryOperator::Equals | FireBinaryOperator::NotEquals => (6, 7),
+
+        FireBinaryOperator::GreaterThan
         | FireBinaryOperator::GreaterEqualsThan
         | FireBinaryOperator::LessThan
-        | FireBinaryOperator::LessEqualsThan => (6, 7),
+        | FireBinaryOperator::LessEqualsThan => (8, 9),
 
-        FireBinaryOperator::Concat => (8, 8),
+        // Infix operation calls (`a is b`) sit at OPERATION_BP, between the
+        // ordering comparisons and `..`.
+        FireBinaryOperator::Concat => (10, 10),
 
-        FireBinaryOperator::Add | FireBinaryOperator::Subtract => (9, 10),
+        FireBinaryOperator::Add | FireBinaryOperator::Subtract => (11, 12),
 
         FireBinaryOperator::Multiply
         | FireBinaryOperator::Divide
-        | FireBinaryOperator::Remainder => (11, 12),
+        | FireBinaryOperator::Remainder => (13, 14),
 
-        FireBinaryOperator::Power => (14, 13),
+        FireBinaryOperator::Power => (16, 15),
 
-        FireBinaryOperator::As => (13, 14),
+        FireBinaryOperator::As => (15, 16),
     }
 }
 
@@ -1300,4 +1336,9 @@ fn token_after_current<'a>(
 /// Minimum binding power of the operand of a prefix `-` / `!`: it takes `**`
 /// (`-a ** 2` is `-(a ** 2)`) but stops before `as` (`-1 as uint` is
 /// `(-1) as uint`), whose left binding power is lower.
-const UNARY_OPERAND_BP: u8 = 14;
+const UNARY_OPERAND_BP: u8 = 16;
+
+/// Binding power of an infix operation call (`a is b`): tighter than every
+/// comparison, looser than `..` and arithmetic. Its right operand is parsed at
+/// `OPERATION_BP + 1`.
+const OPERATION_BP: u8 = 9;

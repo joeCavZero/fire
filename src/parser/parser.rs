@@ -104,8 +104,9 @@ pub enum FireExpression {
         right: Box<FirePositionedExpression>,
     },
 
-    /// `a < b <= c`: two or more comparisons (`<`, `<=`, `>`, `>=`, `==`,
-    /// `!=`, in any combination). Means `a < b & b <= c`: every operand is
+    /// `a < b <= c`: two or more ordering comparisons (`<`, `<=`, `>`, `>=`,
+    /// in any combination; `==` and `!=` never chain). Means
+    /// `a < b & b <= c`: every operand is
     /// evaluated once, left to right, and every comparison is performed
     /// (`&` does not short-circuit). `operators.len() + 1 == operands.len()`.
     ComparisonChain {
