@@ -33,3 +33,17 @@ never reaches a hook.
 
 Compound assignments (`+=`, ...) and `x++` / `x--` go through the same hooks
 as the operator they stand for.
+
+## Calling Fire code from a native function
+
+A native function can call a Fire function (or any callable value) back with
+`call_function_sync(env, thread, unit, callable, args)`, which runs it to
+completion on the same thread and returns its result.
+
+If the called code fails and no `try` inside it handles the error, only the
+frames and stack values of that nested call are removed, and the error comes
+back as `Err`. The native function can handle it, or return it: then it is an
+ordinary error of the native call, and a `try` around that call takes its
+`else` (`try f() else 0`). A `try` of the code that called the native function
+is never used from inside the nested call, so the thread's state stays
+consistent at every level of nesting.

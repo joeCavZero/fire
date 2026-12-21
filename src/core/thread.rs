@@ -30,6 +30,12 @@ pub struct FireThread {
     pub frames: Vec<FireFrame>,
     pub result: FireThreadResult,
     pub quantum: usize,
+    /// One entry per native call into Fire code (`call_function_sync`) in
+    /// progress: the number of frames that belong to the code outside it. An
+    /// error raised inside the nested call is only recovered by a `try` frame
+    /// above the innermost floor; otherwise it goes back to the native
+    /// function as a normal error.
+    pub native_call_floors: Vec<usize>,
 }
 
 impl FireThread {
@@ -49,6 +55,7 @@ impl FireThread {
             frames,
             result: FireThreadResult::Pending,
             quantum: 1,
+            native_call_floors: Vec::new(),
         };
 
         for p in &params {

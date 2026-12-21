@@ -979,6 +979,53 @@ impl FireEnv {
         }
     }
 
+    /// Starts a native call into Fire code: errors inside it are not
+    /// recovered by `try` frames of the first `floor` frames.
+    pub fn push_thread_native_call_floor(
+        &mut self,
+        thread: FireHeapPtr,
+        floor: usize,
+    ) -> Result<(), FireError> {
+        match self.get_heap_mut(thread) {
+            Some(FireValue::Box(FireBox::Thread(thread))) => {
+                thread.native_call_floors.push(floor);
+                Ok(())
+            }
+            Some(_) => Err(FireError::ExpectedThread),
+            None => Err(FireError::ThreadNotFound(thread)),
+        }
+    }
+
+    pub fn pop_thread_native_call_floor(&mut self, thread: FireHeapPtr) -> Result<(), FireError> {
+        match self.get_heap_mut(thread) {
+            Some(FireValue::Box(FireBox::Thread(thread))) => {
+                thread.native_call_floors.pop();
+                Ok(())
+            }
+            Some(_) => Err(FireError::ExpectedThread),
+            None => Err(FireError::ThreadNotFound(thread)),
+        }
+    }
+
+    /// Drops every frame above the first `frames_len` and every stack value
+    /// above the first `stack_len`: the state before a nested call.
+    pub fn restore_thread_state(
+        &mut self,
+        thread: FireHeapPtr,
+        frames_len: usize,
+        stack_len: usize,
+    ) -> Result<(), FireError> {
+        match self.get_heap_mut(thread) {
+            Some(FireValue::Box(FireBox::Thread(thread))) => {
+                thread.frames.truncate(frames_len);
+                thread.stack.truncate(stack_len);
+                Ok(())
+            }
+            Some(_) => Err(FireError::ExpectedThread),
+            None => Err(FireError::ThreadNotFound(thread)),
+        }
+    }
+
     pub fn get_thread_frames_len(&self, thread: FireHeapPtr) -> Result<usize, FireError> {
         match self.get_heap(thread) {
             Some(FireValue::Box(FireBox::Thread(thread))) => Ok(thread.frames.len()),
@@ -992,7 +1039,17 @@ impl FireEnv {
             Some(FireValue::Box(FireBox::Thread(thread))) => {
                 let mut try_frame = None;
 
-                while let Some(frame) = thread.frames.pop() {
+                // Frames below the innermost native call floor belong to the
+                // code that called the native function: never unwind them
+                // from inside the nested call.
+                let floor = thread.native_call_floors.last().copied().unwrap_or(0);
+
+                while thread.frames.len() > floor {
+                    let frame = match thread.frames.pop() {
+                        Some(frame) => frame,
+                        None => break,
+                    };
+
                     if frame.is_try {
                         try_frame = Some(frame);
                         break;

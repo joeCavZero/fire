@@ -405,6 +405,13 @@ impl FireUnit {
         Ok(())
     }
 
+    /// Registers the hook used when a value that is not a function is called.
+    ///
+    /// The hook gets the called value as its only argument (`arg 0`) and
+    /// returns the function to run. That function then gets the called value
+    /// followed by the call's arguments: `v(a, b)` runs `f(v, a, b)`, for any
+    /// kind of value (type, object, ...), in plain, `try` and spread calls and
+    /// in `call_function_sync`.
     pub fn register_custom_call<F>(&mut self, function: F) -> Result<(), FireError>
     where
         F: Fn(&mut FireNativeFunctionCallContext) -> Result<FireBindedCell, FireError> + 'static,

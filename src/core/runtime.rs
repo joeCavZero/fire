@@ -411,6 +411,11 @@ pub fn step_thread(
     Ok(None)
 }
 
+/// Calls `callable` with `args` from native code and runs it to completion on
+/// `thread`. An error raised by the called code (and not handled by a `try`
+/// inside it) unwinds only the frames of this call, restores the thread's
+/// stack and comes back as `Err`, so the native function can return it and a
+/// `try` around the native call handles it like any other error.
 pub fn call_function_sync(
     env: &mut FireEnv,
     thread: FireHeapPtr,
@@ -420,10 +425,44 @@ pub fn call_function_sync(
 ) -> Result<FireBindedCell, FireError> {
     let initial_frames_len = match env.get_thread_frames_len(thread) {
         Ok(len) => len,
-
         Err(e) => return Err(e),
     };
 
+    let initial_stack_len = match env.get_thread_stack_len(thread) {
+        Ok(len) => len,
+        Err(e) => return Err(e),
+    };
+
+    match env.push_thread_native_call_floor(thread, initial_frames_len) {
+        Ok(()) => {}
+        Err(e) => return Err(e),
+    }
+
+    let result = run_nested_call(env, thread, unit, callable, args, initial_frames_len);
+
+    if result.is_err() {
+        match env.restore_thread_state(thread, initial_frames_len, initial_stack_len) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+    }
+
+    match env.pop_thread_native_call_floor(thread) {
+        Ok(()) => {}
+        Err(e) => return Err(e),
+    }
+
+    result
+}
+
+fn run_nested_call(
+    env: &mut FireEnv,
+    thread: FireHeapPtr,
+    unit: &FireUnit,
+    callable: FireBindedCell,
+    args: Vec<FireBindedCell>,
+    initial_frames_len: usize,
+) -> Result<FireBindedCell, FireError> {
     match env.push_thread_binded_stated_cell(thread, callable) {
         Ok(()) => {}
 
@@ -4668,20 +4707,9 @@ fn execute_callable_call(
         return env.execute_function_call(thread, args_count, is_try, call_position);
     }
 
-    let is_object = match callable_ptr {
-        Some(ptr) => match env.get_heap(ptr) {
-            Some(FireValue::Box(FireBox::Object(_))) => true,
-
-            Some(_) => false,
-
-            None => {
-                return Err(FireError::HeapValueNotFound(ptr));
-            }
-        },
-
-        None => false,
-    };
-
+    // Not a function: the unit's custom call hook resolves the function to
+    // run, which then gets the called value as its first argument
+    // (`v(a, b)` runs `f(v, a, b)`), whatever kind of value `v` is.
     let resolved =
         match resolve_custom_call(env, thread, unit, instruction.clone(), callable.clone()) {
             Ok(resolved) => resolved,
@@ -4721,25 +4749,16 @@ fn execute_callable_call(
         }
     }
 
-    let mut final_args_count = args_count;
+    match env.push_thread_binded_stated_cell(thread, callable) {
+        Ok(()) => {}
 
-    if is_object {
-        match env.push_thread_binded_stated_cell(thread, callable) {
-            Ok(()) => {}
-
-            Err(e) => {
-                return Err(e.push(FireError::InvalidInstruction(instruction)));
-            }
+        Err(e) => {
+            return Err(e.push(FireError::InvalidInstruction(instruction)));
         }
-
-        final_args_count = match final_args_count.checked_add(1) {
-            Some(count) => count,
-
-            None => {
-                return Err(FireError::ArithmeticOverflow);
-            }
-        };
     }
+
+    // The resolved function's arguments: the called value, then the call's.
+    let final_args_count = stack_values_count;
 
     for arg in args {
         match env.push_thread_binded_stated_cell(thread, arg) {
