@@ -459,7 +459,7 @@ fn as_inside_an_expression_always_converts() {
         FireTypeExpression::String
     ));
 
-    let (_, declaration) = variables(single("var s = v as [int];"));
+    let (_, declaration) = variables(single("var s = v as int[];"));
     assert!(matches!(
         conversion_target(&declaration.values[0]),
         FireTypeExpression::Vector(_)

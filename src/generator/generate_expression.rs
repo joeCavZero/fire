@@ -456,25 +456,37 @@ pub fn generate_type_expression(
     match &type_expression.value {
         FireTypeExpression::Custom(expression) => generate_expression(env, context, expression),
 
-        FireTypeExpression::Vector(inner) => {
-            let inner_type = match static_type_from_expression(inner) {
-                Some(inner_type) => inner_type,
-                None => {
-                    return Err(FireError::new_positioned_message(
-                        "expected static vector inner type".to_string(),
-                        inner.position.clone(),
-                    ));
+        // `T[]`: a constant when `T` is known statically (`int[]`, `int[][]`),
+        // otherwise `T` is evaluated and checked to be a type at runtime.
+        FireTypeExpression::Vector(inner) => match static_type_from_expression(type_expression) {
+            Some(vector_type) => {
+                context.push_const_and_const_instruction(
+                    env,
+                    FireValue::Box(FireBox::Type(vector_type)),
+                    type_expression.position.clone(),
+                );
+
+                Ok(())
+            }
+
+            None => {
+                match generate_type_expression(env, context, inner) {
+                    Ok(()) => {}
+                    Err(e) => {
+                        return Err(e.push(FireError::InvalidState(
+                            "failed while generating vector type".to_string(),
+                        )));
+                    }
                 }
-            };
 
-            context.push_const_and_const_instruction(
-                env,
-                FireValue::Box(FireBox::Type(FireType::Vector(Box::new(inner_type)))),
-                type_expression.position.clone(),
-            );
+                context.push_positioned_instruction(
+                    FireInstruction::CreateVectorType,
+                    type_expression.position.clone(),
+                );
 
-            Ok(())
-        }
+                Ok(())
+            }
+        },
 
         FireTypeExpression::TypeLiteral(literal) => {
             generate_type_literal(env, context, literal, type_expression.position.clone())

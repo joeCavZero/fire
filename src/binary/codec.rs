@@ -313,6 +313,7 @@ fn wr_instr(w: &mut W, i: &FireBinaryOpcode) {
         O::CreateEmptyModule => (10, None, None, None),
         O::CreateVector(v) => (11, Some(*v), None, None),
         O::CreateSuperType(v) => (12, Some(*v), None, None),
+        O::CreateVectorType => (13, None, None, None),
         O::CreateTypedObject => (14, None, None, None),
         O::Convert => (15, None, None, None),
         O::Duplicate => (16, None, None, None),
@@ -369,7 +370,10 @@ fn rd_instr(r: &mut R) -> Result<FireBinaryOpcode, FireError> {
         Ok(v) => v,
         Err(e) => return Err(e),
     };
-    if matches!(t, 0 | 2 | 3 | 4 | 11 | 12 | 38 | 39 | 40 | 41 | 48 | 49 | 50) {
+    if matches!(
+        t,
+        0 | 2 | 3 | 4 | 11 | 12 | 38 | 39 | 40 | 41 | 48 | 49 | 50
+    ) {
         let v = match r.len() {
             Ok(v) => v,
             Err(e) => return Err(e),
@@ -419,6 +423,7 @@ fn rd_instr(r: &mut R) -> Result<FireBinaryOpcode, FireError> {
         7 => Ok(O::StoreHeap),
         9 => Ok(O::CreateEmptyObject),
         10 => Ok(O::CreateEmptyModule),
+        13 => Ok(O::CreateVectorType),
         14 => Ok(O::CreateTypedObject),
         15 => Ok(O::Convert),
         16 => Ok(O::Duplicate),

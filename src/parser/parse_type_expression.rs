@@ -3,15 +3,99 @@ use crate::lexer::*;
 use crate::parser::parse_type_declaration_statement::*;
 use crate::parser::parser::*;
 
+/// `T`, or a vector type `T[]` (`int[]`, `Point[]`, `geo:Point[]`, `int[][]`).
+/// `[int]` is never a type (it is a vector holding the type `int`), and
+/// vector types have no fixed size (`int[3]` is an error).
 pub fn parse_type_expression(
     ptokens: &mut FirePeekablePositionedToken,
 ) -> Result<FirePositionedTypeExpression, FireError> {
-    match parse_primary_type_expression(ptokens) {
-        Ok(type_expression) => Ok(type_expression),
+    let type_expression = match parse_primary_type_expression(ptokens) {
+        Ok(type_expression) => type_expression,
         Err(e) => {
             return Err(e.push(FireError::SyntaxError(
                 "failed while parsing parse_type_expression".to_string(),
             )));
+        }
+    };
+
+    parse_vector_type_suffixes(ptokens, type_expression)
+}
+
+/// Wraps `base` in one vector type per `[]` that follows it.
+pub fn parse_vector_type_suffixes(
+    ptokens: &mut FirePeekablePositionedToken,
+    base: FirePositionedTypeExpression,
+) -> Result<FirePositionedTypeExpression, FireError> {
+    let mut type_expression = base;
+
+    loop {
+        let open_token = match ptokens.peek() {
+            Some(token) => match &token.value {
+                FireToken::LeftBracket => (*token).clone(),
+                _ => break,
+            },
+            None => break,
+        };
+
+        match expect_empty_vector_suffix(ptokens, &type_expression.value) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+
+        type_expression = FirePositioned {
+            position: open_token.position.clone(),
+            value: FireTypeExpression::Vector(Box::new(type_expression)),
+        };
+    }
+
+    Ok(type_expression)
+}
+
+/// Consumes `[]` after a type. Anything between the brackets is an error:
+/// vectors grow freely, so a vector type has no size.
+pub fn expect_empty_vector_suffix(
+    ptokens: &mut FirePeekablePositionedToken,
+    base: &FireTypeExpression,
+) -> Result<(), FireError> {
+    let open_token = match ptokens.next() {
+        Some(token) => token,
+        None => return Err(FireError::SyntaxError("expected '['".to_string())),
+    };
+
+    let inside = match ptokens.next() {
+        Some(token) => token,
+        None => {
+            return Err(FireError::new_positioned_message(
+                "expected ']' after '[' in a vector type: write 'T[]'".to_string(),
+                open_token.position.clone(),
+            ));
+        }
+    };
+
+    match &inside.value {
+        FireToken::RightBracket => Ok(()),
+
+        FireToken::IntLiteral(_) | FireToken::UintLiteral(_) | FireToken::ByteLiteral(_) => {
+            Err(FireError::new_positioned_message(
+                "vector types have no fixed size: write 'T[]' (vectors grow freely)".to_string(),
+                inside.position.clone(),
+            ))
+        }
+
+        _ => {
+            let message = match base {
+                FireTypeExpression::Type => {
+                    "'type [T]' is no longer used: write the vector type as 'T[]'"
+                }
+                _ => {
+                    "expected ']' after '[' in a vector type: write 'T[]' (vector types have no size)"
+                }
+            };
+
+            Err(FireError::new_positioned_message(
+                message.to_string(),
+                inside.position.clone(),
+            ))
         }
     }
 }
@@ -45,7 +129,11 @@ fn parse_primary_type_expression(
         FireToken::Oper => parse_builtin_type(ptokens, FireTypeExpression::Operation),
         FireToken::Thread => parse_builtin_type(ptokens, FireTypeExpression::Thread),
 
-        FireToken::LeftBracket => parse_vector_type_expression(ptokens),
+        FireToken::LeftBracket => Err(FireError::new_positioned_message(
+            "'[T]' is not a type (it is a vector holding the type T): write the vector type as 'T[]'"
+                .to_string(),
+            token.position.clone(),
+        )),
 
         FireToken::Identifier(_) => {
             let expression = match parse_custom_type_expression(ptokens) {
@@ -240,47 +328,6 @@ pub fn type_expression_from_token(token: &FireToken) -> Option<FireTypeExpressio
         FireToken::Thread => Some(FireTypeExpression::Thread),
         FireToken::Oper => Some(FireTypeExpression::Operation),
         _ => None,
-    }
-}
-
-fn parse_vector_type_expression(
-    ptokens: &mut FirePeekablePositionedToken,
-) -> Result<FirePositionedTypeExpression, FireError> {
-    let open_token = match ptokens.next() {
-        Some(token) => token,
-        None => {
-            return Err(FireError::SyntaxError("expected '['".to_string()));
-        }
-    };
-
-    let inner = match parse_type_expression(ptokens) {
-        Ok(type_expression) => type_expression,
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_type_expression".to_string(),
-            )));
-        }
-    };
-
-    let close_token = match ptokens.next() {
-        Some(token) => token,
-        None => {
-            return Err(FireError::new_positioned_message(
-                "expected ']'".to_string(),
-                open_token.position.clone(),
-            ));
-        }
-    };
-
-    match &close_token.value {
-        FireToken::RightBracket => Ok(FirePositioned {
-            value: FireTypeExpression::Vector(Box::new(inner)),
-            position: open_token.position.clone(),
-        }),
-        _ => Err(FireError::new_positioned_message(
-            "expected ']'".to_string(),
-            close_token.position.clone(),
-        )),
     }
 }
 

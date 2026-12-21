@@ -2057,6 +2057,47 @@ pub fn execute_instruction(
             }
         }
 
+        FireInstruction::CreateVectorType => {
+            let cell = match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
+                Ok(cell) => cell,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            let value = match env.get_value_from_cell(cell.value().clone()) {
+                Ok(value) => value,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            let inner = match value {
+                FireValue::Box(FireBox::Type(inner)) => inner,
+                _ => {
+                    return Err(
+                        FireError::ExpectedType.push(FireError::new_positioned_message(
+                            "the base of a vector type 'T[]' must be a type".to_string(),
+                            instruction_position.clone(),
+                        )),
+                    );
+                }
+            };
+
+            let vector_type = match env.get_cell_from_value(FireValue::Box(FireBox::Type(
+                FireType::Vector(Box::new(inner)),
+            ))) {
+                Ok(cell) => cell,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            match env.pop_thread_stack_n_times(thread, 1) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+
+            match env.push_thread_binded_stated_cell(thread, FireBinded::Mutable(vector_type)) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+        }
+
         FireInstruction::Convert => {
             match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
                 Ok(target_cell) => {
@@ -2974,7 +3015,9 @@ pub fn execute_instruction(
 
                                         let value = inherit_binding_from_base(&object_cell, value);
 
-                                        if let Err(e) = env.push_thread_binded_stated_cell(thread, value) {
+                                        if let Err(e) =
+                                            env.push_thread_binded_stated_cell(thread, value)
+                                        {
                                             return Err(
                                                 e.push(FireError::InvalidInstruction(instruction))
                                             );

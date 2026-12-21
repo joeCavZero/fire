@@ -19,6 +19,7 @@ pub enum FireInstruction {
     CreateEmptyModule,
     CreateVector(usize),    // ...|v0|v1|...|vn| ---> ...|vector|
     CreateSuperType(usize), // creates a new type with usize supers (on stack)
+    CreateVectorType,       // ...|type| ---> ...|type[]| , fails when the value is not a type
     CreateTypedObject,
 
     Convert,
