@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::collections::HashSet;
 use std::time::Instant;
 
-use crate::binary::*;
 use crate::core::binding::*;
 use crate::core::boxed::*;
 use crate::core::cell::*;
@@ -86,32 +85,6 @@ impl FireEnv {
         self.active_threads.insert(thread);
     }
 
-    pub fn load_script_from_binary_value_using(
-        &mut self,
-        file: &FireBinaryFile,
-        using_unit: &FireUnit,
-    ) -> Result<FireUnit, FireError> {
-        if file.entry_kind != FireBinaryEntryKind::Script {
-            return Err(FireError::InvalidState(
-                "expected a script in Fireuin binary file".to_string(),
-            ));
-        }
-        fire_binary_to_unit(self, file, using_unit)
-    }
-
-    pub fn load_program_from_binary_value_using(
-        &mut self,
-        file: &FireBinaryFile,
-        using_unit: &FireUnit,
-    ) -> Result<FireUnit, FireError> {
-        if file.entry_kind != FireBinaryEntryKind::Program {
-            return Err(FireError::InvalidState(
-                "expected a program in Fireuin binary file".to_string(),
-            ));
-        }
-        fire_binary_to_unit(self, file, using_unit)
-    }
-
     pub fn load_script_from_source(
         &mut self,
         position_id: usize,
@@ -182,150 +155,6 @@ impl FireEnv {
         };
 
         Ok(unit)
-    }
-
-    pub fn compile_program_to_binary(
-        &mut self,
-        source: &str,
-        position_id: usize,
-    ) -> Result<Vec<u8>, FireError> {
-        let using_unit = FireUnit::library();
-
-        self.compile_program_to_binary_using(
-            source,
-            &using_unit,
-            &FireBinaryBuildOptions::default(),
-            position_id,
-        )
-    }
-
-    pub fn compile_program_to_binary_using(
-        &mut self,
-        source: &str,
-        using_unit: &FireUnit,
-        options: &FireBinaryBuildOptions,
-        position_id: usize,
-    ) -> Result<Vec<u8>, FireError> {
-        let unit = match self.load_program_from_source_using(source, using_unit, position_id) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
-
-        let file = match fire_binary_from_unit_using(
-            self,
-            &unit,
-            using_unit,
-            FireBinaryEntryKind::Program,
-            options,
-        ) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
-
-        match fire_binary_encode(&file) {
-            Ok(bytes) => Ok(bytes),
-            Err(e) => Err(e),
-        }
-    }
-
-    pub fn compile_script_to_binary(
-        &mut self,
-        source: &str,
-        position_id: usize,
-    ) -> Result<Vec<u8>, FireError> {
-        let using_unit = FireUnit::library();
-
-        self.compile_script_to_binary_using(
-            source,
-            &using_unit,
-            &FireBinaryBuildOptions::default(),
-            position_id,
-        )
-    }
-
-    pub fn compile_script_to_binary_using(
-        &mut self,
-        source: &str,
-        using_unit: &FireUnit,
-        options: &FireBinaryBuildOptions,
-        position_id: usize,
-    ) -> Result<Vec<u8>, FireError> {
-        let unit = match self.load_script_from_source_using(source, using_unit, position_id) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
-
-        let file = match fire_binary_from_unit_using(
-            self,
-            &unit,
-            using_unit,
-            FireBinaryEntryKind::Script,
-            options,
-        ) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
-
-        match fire_binary_encode(&file) {
-            Ok(bytes) => Ok(bytes),
-            Err(e) => Err(e),
-        }
-    }
-
-    pub fn load_program_from_binary(&mut self, bytes: &[u8]) -> Result<FireUnit, FireError> {
-        let using_unit = FireUnit::library();
-
-        self.load_program_from_binary_using(bytes, &using_unit)
-    }
-
-    pub fn load_program_from_binary_using(
-        &mut self,
-        bytes: &[u8],
-        using_unit: &FireUnit,
-    ) -> Result<FireUnit, FireError> {
-        let file = match fire_binary_decode(bytes) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
-
-        if file.entry_kind != FireBinaryEntryKind::Program {
-            return Err(FireError::InvalidState(
-                "expected a program in Fireuin binary file".to_string(),
-            ));
-        }
-
-        match fire_binary_to_unit(self, &file, using_unit) {
-            Ok(v) => Ok(v),
-            Err(e) => Err(e),
-        }
-    }
-
-    pub fn load_script_from_binary(&mut self, bytes: &[u8]) -> Result<FireUnit, FireError> {
-        let using_unit = FireUnit::library();
-
-        self.load_script_from_binary_using(bytes, &using_unit)
-    }
-
-    pub fn load_script_from_binary_using(
-        &mut self,
-        bytes: &[u8],
-        using_unit: &FireUnit,
-    ) -> Result<FireUnit, FireError> {
-        let file = match fire_binary_decode(bytes) {
-            Ok(v) => v,
-            Err(e) => return Err(e),
-        };
-
-        if file.entry_kind != FireBinaryEntryKind::Script {
-            return Err(FireError::InvalidState(
-                "expected a script in Fireuin binary file".to_string(),
-            ));
-        }
-
-        match fire_binary_to_unit(self, &file, using_unit) {
-            Ok(v) => Ok(v),
-            Err(e) => Err(e),
-        }
     }
 
     pub fn run(&mut self, init: FireHeapPtr, unit: &FireUnit) -> Result<FireBindedCell, FireError> {

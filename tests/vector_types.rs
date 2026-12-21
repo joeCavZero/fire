@@ -321,22 +321,3 @@ fn custom_vector_type_base_must_be_a_type() {
     }
     assert!(run("var notAType = 5; var v = [] as notAType[]; return 1;").is_err());
 }
-
-#[test]
-fn custom_vector_types_survive_the_binary_format() {
-    let source = "type Point { var x: int; } var t = Point[][]; var v = [] as Point[]; return 7;";
-
-    let mut env = FireEnv::new();
-    let bytes = env
-        .compile_script_to_binary(source, 0)
-        .expect("script compiles to binary");
-
-    let mut env = FireEnv::new();
-    let unit = env.load_script_from_binary(&bytes).expect("binary loads");
-    let init = unit.init().expect("script init");
-
-    match env.run(init, &unit) {
-        Ok(cell) => assert!(matches!(cell.value(), FireCell::Int(7)), "{:?}", cell),
-        Err(e) => panic!("binary script failed: {:?}", e),
-    }
-}

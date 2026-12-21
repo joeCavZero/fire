@@ -320,7 +320,7 @@ fn chain_inside_function_called_many_times() {
 }
 
 #[test]
-fn chain_survives_binary_round_trip() {
+fn chain_at_script_top_level() {
     let source = "
         var o = {calls = 0};
         var mid = func(o) { o.calls++; return 2; };
@@ -328,16 +328,13 @@ fn chain_survives_binary_round_trip() {
         if !ok | o.calls != 1 { return 0; }
         return 1;
     ";
-    let bytes = FireEnv::new()
-        .compile_script_to_binary(source, 0)
-        .expect("script should compile");
     let mut env = FireEnv::new();
     let unit = env
-        .load_script_from_binary(&bytes)
-        .expect("binary should load");
+        .load_script_from_source(0, source)
+        .expect("script should compile");
     let init = unit.init().expect("script init");
     match env.run(init, &unit) {
         Ok(cell) => assert!(matches!(cell.value(), FireCell::Int(1)), "{:?}", cell),
-        Err(e) => panic!("chain failed after a binary round trip: {:?}", e),
+        Err(e) => panic!("chain failed in a script: {:?}", e),
     }
 }
