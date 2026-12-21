@@ -282,11 +282,11 @@ fn other_bracket_errors() {
 #[test]
 fn builtin_vector_types_run() {
     assert_eq!(run_int("var v = [1, 2] as int[]; return v[1];"), 2);
-    // Nested vectors and vectors of objects hold heap references, which
+    // Nested vectors and vectors of maps hold heap references, which
     // `FireValue::convert` does not follow yet (pre-existing limitation), so
     // only an empty outer vector converts to `int[][]` for now.
     assert_eq!(run_int("var v = [] as int[][]; return 1;"), 1);
-    assert!(run("var v = [{x = 1}] as int[]; return 0;").is_err());
+    assert!(run(r#"var v = [{"x" = 1}] as int[]; return 0;"#).is_err());
 }
 
 #[test]

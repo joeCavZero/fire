@@ -264,40 +264,40 @@ fn chain_works_with_runtime_values() {
 
 #[test]
 fn chain_evaluates_each_operand_once() {
-    let body = "
-        var o = {calls = 0};
-        var mid = func(o) { o.calls++; return 2; };
+    let body = r#"
+        var o = {"calls" = 0};
+        var mid = func(o) { o["calls"]++; return 2; };
         var ok = 1 < mid(o) < 3;
-        if ok { return o.calls * 10 + 1; }
-        return o.calls * 10;
-    ";
+        if ok { return o["calls"] * 10 + 1; }
+        return o["calls"] * 10;
+    "#;
     assert_eq!(run_int(body), 11);
 
-    let long = "
-        var o = {calls = 0};
-        var next = func(o) { o.calls++; return o.calls; };
+    let long = r#"
+        var o = {"calls" = 0};
+        var next = func(o) { o["calls"]++; return o["calls"]; };
         var ok = 0 < next(o) < next(o) < next(o) <= 3;
-        if ok { return o.calls * 10 + 1; }
-        return o.calls * 10;
-    ";
+        if ok { return o["calls"] * 10 + 1; }
+        return o["calls"] * 10;
+    "#;
     assert_eq!(run_int(long), 31);
 }
 
 #[test]
 fn chain_evaluates_left_to_right_without_short_circuit() {
     let body = r#"
-        var o = {log = ""};
-        var at = func(o, name, value) { o.log = o.log .. name; return value; };
+        var o = {"log" = ""};
+        var at = func(o, name, value) { o["log"] = o["log"] .. name; return value; };
         var ok = at(o, "a", 3) < at(o, "b", 2) < at(o, "c", 1);
         if ok { return "wrong"; }
-        return o.log;
+        return o["log"];
     "#;
     match run(body) {
         Ok(_) => {}
         Err(e) => panic!("chain failed: {:?}", e),
     }
     assert!(run_bool(
-        &body.replace("return o.log;", r#"return o.log == "abc";"#)
+        &body.replace(r#"return o["log"];"#, r#"return o["log"] == "abc";"#)
     ));
 }
 
@@ -321,13 +321,13 @@ fn chain_inside_function_called_many_times() {
 
 #[test]
 fn chain_at_script_top_level() {
-    let source = "
-        var o = {calls = 0};
-        var mid = func(o) { o.calls++; return 2; };
+    let source = r#"
+        var o = {"calls" = 0};
+        var mid = func(o) { o["calls"]++; return 2; };
         const ok = 1 < mid(o) <= 2 != false;
-        if !ok | o.calls != 1 { return 0; }
+        if !ok | o["calls"] != 1 { return 0; }
         return 1;
-    ";
+    "#;
     let mut env = FireEnv::new();
     let unit = env
         .load_script_from_source(0, source)

@@ -16,6 +16,8 @@ pub enum FireType {
 
     Object,
     Vector(Box<FireType>),
+    /// `map(K, V)`: a map with keys of type K and values of type V.
+    Map(Box<FireType>, Box<FireType>),
 
     Type,
     Module,
@@ -38,6 +40,9 @@ impl FireType {
     pub fn equals(&self, rhs: &Self) -> bool {
         match (self, rhs) {
             (Self::Vector(left), Self::Vector(right)) => left.equals(right),
+            (Self::Map(left_key, left_value), Self::Map(right_key, right_value)) => {
+                left_key.equals(right_key) && left_value.equals(right_value)
+            }
             (Self::Custom(left), Self::Custom(right)) => left.equals(right),
             (Self::Nil, Self::Nil)
             | (Self::Int, Self::Int)

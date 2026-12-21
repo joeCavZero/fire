@@ -1,0 +1,84 @@
+# Maps and objects
+
+## Map literals
+
+`{` in an expression always starts a map literal:
+
+```fire
+var m = {"a" = 1, "b" = 2};
+var empty = {};
+```
+
+The key is always an expression. `{k = 1}` uses the **value** of the variable
+`k`; a text key is written `{"k" = 1}`. Any expression works:
+`{"a" .. "b" = 1, n + 1 = 2}`. Keys and values are evaluated left to right.
+Writing the same key twice in one literal is an error.
+
+## Keys
+
+Only `int`, `uint`, `byte`, `bool` and `string` values are keys. A float,
+`nil`, or any other value (vector, map, object, function...) is an error:
+`map keys must be int, uint, byte, bool or string, not f32`.
+
+There is no implicit conversion between key types: `1` (int), `1u` (uint) and
+`1b` (byte) are three different keys.
+
+## Reading and writing
+
+`m[key]` reads and writes entries. Writing a missing key adds it; reading a
+missing key is an error (like an index out of bounds):
+
+```fire
+m["c"] = 3;
+m["c"] += 1;
+m["c"]++;
+var x = m["missing"];        // error: the map has no key "missing"
+if m.has("missing") { ... }  // check first
+```
+
+## Methods
+
+`.` on a map only reaches its native methods; entries are never attributes
+(`m.a` is an error, write `m["a"]`).
+
+| Method          | Result                                                     |
+|-----------------|------------------------------------------------------------|
+| `m.has(key)`    | `true` when the key is present                             |
+| `m.remove(key)` | removes the key; `true` if it was present, `false` if not  |
+| `m.len()`       | the number of entries, as an `int`                         |
+| `m.keys()`      | a new vector with the keys in insertion order              |
+
+## Order
+
+Maps keep insertion order. `keys()` returns the keys in the order they were
+first inserted. Overwriting a key keeps its position; removing a key and
+inserting it again moves it to the end.
+
+## Const
+
+`const` is deep for maps too: `const m = {...};` rejects `m[k] = v`,
+`m.remove(k)` and changes to values reached through it (`m["v"][0] = 1`).
+
+## References
+
+A map is a reference value: `var n = m;` shares the same map. Maps have no
+built-in `==` (as vectors and objects); a custom `__eq` operation can provide
+one.
+
+## Objects
+
+Objects only exist through a type construction:
+
+```fire
+type Point { var x: int; var y: int; }
+
+var p = Point:{x = 1, y = 2};
+var q = geo:Point:{x = 1, y = 2};
+```
+
+There is no anonymous object literal: `{x = 1}` is a map whose key is the value
+of `x`. Inside a construction the names on the left are field names, not
+expressions.
+
+Object fields are only reached with `.`: `p.x`, `p.x = 3`. Indexing an object
+(`p["x"]`) is an error; use a map for data keyed at runtime.

@@ -1093,13 +1093,24 @@ fn optimize_literal(
             FireLiteral::Vector(values)
         }
 
-        FireLiteral::Object(fields) => {
-            let fields = match optimize_object_fields(fields, config, constants) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
+        FireLiteral::Map(entries) => {
+            let mut optimized = Vec::new();
 
-            FireLiteral::Object(fields)
+            for entry in entries {
+                let key = match optimize_expression(entry.key, config, constants) {
+                    Ok(v) => v,
+                    Err(e) => return Err(e),
+                };
+
+                let value = match optimize_expression(entry.value, config, constants) {
+                    Ok(v) => v,
+                    Err(e) => return Err(e),
+                };
+
+                optimized.push(FireMapEntryLiteral { key, value });
+            }
+
+            FireLiteral::Map(optimized)
         }
 
         FireLiteral::Function(function) => {

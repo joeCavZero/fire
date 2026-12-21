@@ -256,7 +256,10 @@ fn swap() {
         21
     );
     assert_eq!(
-        run_int("var o = {x = 1, y = 2}; o.x, o.y = o.y, o.x; return o.x * 10 + o.y;"),
+        run_int(
+            "type P { var x: int; var y: int; } var o = P:{x = 1, y = 2};
+             o.x, o.y = o.y, o.x; return o.x * 10 + o.y;"
+        ),
         21
     );
 }
@@ -265,7 +268,7 @@ fn swap() {
 fn all_target_kinds() {
     assert_eq!(
         run_int(
-            "var x = 0; var o = {x = 0}; var v = [0, 0]; mod m { var n = 0; }
+            "type P { var x: int; } var x = 0; var o = P:{x = 0}; var v = [0, 0]; mod m { var n = 0; }
              x, o.x, v[1], m:n = 4, 5, 6, 7;
              return x * 1000 + o.x * 100 + v[1] * 10 + m:n;"
         ),
@@ -326,7 +329,10 @@ fn compound_multiple_assignment_for_every_operator() {
         33
     );
     assert_eq!(
-        run_int("var o = {x = 1}; var v = [1]; o.x, v[0] += 2, 3; return o.x * 10 + v[0];"),
+        run_int(
+            "type P { var x: int; } var o = P:{x = 1}; var v = [1];
+             o.x, v[0] += 2, 3; return o.x * 10 + v[0];"
+        ),
         34
     );
 }
@@ -514,7 +520,7 @@ fn conversion_runs() {
     }
     assert_eq!(
         run_int(
-            "type Point { var x: int; var y: int; } var p = {x = 1, y = 2} as Point; return p.x;"
+            "type Point { var x: int; var y: int; } var p = Point:{x = 1, y = 2} as Point; return p.x;"
         ),
         1
     );

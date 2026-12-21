@@ -72,6 +72,10 @@ impl<'a> FireNativeFunctionCallContext<'a> {
         self.args.get(arg)
     }
 
+    pub fn args_len(&self) -> usize {
+        self.args.len()
+    }
+
     pub fn get_arg_cell_mut(&mut self, arg: usize) -> Option<&mut FireBindedCell> {
         self.args.get_mut(arg)
     }

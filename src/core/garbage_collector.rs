@@ -110,6 +110,12 @@ fn collect_box_children(value: &FireBox, children: &mut Vec<FireHeapPtr>) {
             }
         }
 
+        FireBox::Map(map) => {
+            for item in map.values() {
+                collect_cell_children(item.value(), children);
+            }
+        }
+
         FireBox::Object(object) => {
             for (_, item) in object.fields.iter() {
                 collect_cell_children(item.value(), children);
@@ -212,6 +218,11 @@ fn collect_type_children(value: &FireType, children: &mut Vec<FireHeapPtr>) {
 
         FireType::Vector(inner) => {
             collect_type_children(inner, children);
+        }
+
+        FireType::Map(key, value) => {
+            collect_type_children(key, children);
+            collect_type_children(value, children);
         }
 
         _ => {}

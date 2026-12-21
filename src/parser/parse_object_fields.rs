@@ -4,40 +4,7 @@ use crate::parser::parse_expression::*;
 use crate::parser::parser::*;
 use crate::parser::parser_utils::expect_identifier;
 
-pub fn parse_object_literal(
-    ptokens: &mut FirePeekablePositionedToken,
-) -> Result<FirePositionedExpression, FireError> {
-    let open_token = match ptokens.next() {
-        Some(token) => token,
-        None => {
-            return Err(FireError::SyntaxError(
-                "expected object literal".to_string(),
-            ));
-        }
-    };
-
-    match &open_token.value {
-        FireToken::LeftCurlyBrace => {}
-        _ => {
-            return Err(FireError::new_positioned_message(
-                "expected '{'".to_string(),
-                open_token.position.clone(),
-            ));
-        }
-    }
-
-    let fields = match parse_object_fields(ptokens, open_token.position.clone()) {
-        Ok(fields) => fields,
-        Err(e) => {
-            return Err(e.push(FireError::SyntaxError(
-                "failed while parsing parse_object_literal".to_string(),
-            )));
-        }
-    };
-
-    literal_expr(FireLiteral::Object(fields), open_token.position.clone())
-}
-
+/// The fields of a type construction, after its `{`: `x = 1, y = 2}`.
 pub fn parse_object_fields(
     ptokens: &mut FirePeekablePositionedToken,
     open_position: FirePosition,
@@ -71,7 +38,7 @@ pub fn parse_object_fields(
             Ok(name) => name,
             Err(e) => {
                 return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_object_literal".to_string(),
+                    "failed while parsing parse_object_fields".to_string(),
                 )));
             }
         };
@@ -100,7 +67,7 @@ pub fn parse_object_fields(
             Ok(expression) => expression,
             Err(e) => {
                 return Err(e.push(FireError::SyntaxError(
-                    "failed while parsing parse_object_literal".to_string(),
+                    "failed while parsing parse_object_fields".to_string(),
                 )));
             }
         };

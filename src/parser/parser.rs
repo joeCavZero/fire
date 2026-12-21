@@ -151,7 +151,9 @@ pub enum FireLiteral {
     Module(FireModuleLiteral),
     Vector(Vec<FirePositionedExpression>),
     Operation(FireOperationLiteral),
-    Object(Vec<FireObjectFieldLiteral>),
+    /// `{k = v, ...}`: a map. Keys are expressions (`{k = 1}` uses the value
+    /// of `k`; a text key is written `{"k" = 1}`). `{}` is the empty map.
+    Map(Vec<FireMapEntryLiteral>),
 }
 
 #[derive(Debug, Clone)]
@@ -349,6 +351,11 @@ pub enum FireTypeExpression {
 
     Object,
     Vector(Box<FirePositionedTypeExpression>),
+    /// `map(K, V)`
+    Map(
+        Box<FirePositionedTypeExpression>,
+        Box<FirePositionedTypeExpression>,
+    ),
 
     Type,
     Module,
@@ -387,6 +394,14 @@ pub struct FireOperationLiteral {
     pub body: Vec<FirePositionedStatement>,
 }
 
+#[derive(Debug, Clone)]
+pub struct FireMapEntryLiteral {
+    pub key: FirePositionedExpression,
+    pub value: FirePositionedExpression,
+}
+
+/// A field of a type construction (`Point:{x = 1}`): the name is a field name,
+/// never an expression.
 #[derive(Debug, Clone)]
 pub struct FireObjectFieldLiteral {
     pub name: FirePositioned<String>,

@@ -1,4 +1,5 @@
 use crate::core::function::*;
+use crate::core::map::*;
 use crate::core::module::*;
 use crate::core::object::*;
 use crate::core::operation::*;
@@ -11,6 +12,7 @@ pub enum FireBox {
     String(String),
     Object(FireObject),
     Vector(FireVector),
+    Map(FireMap),
     Type(FireType),
     Module(FireModule),
     Thread(FireThread),
@@ -25,6 +27,7 @@ impl FireBox {
 
             (FireBox::Object(a), FireBox::Object(b)) => a.equals(b),
             (FireBox::Vector(a), FireBox::Vector(b)) => a.equals(b),
+            (FireBox::Map(a), FireBox::Map(b)) => a.equals(b),
             (FireBox::Type(a), FireBox::Type(b)) => a.equals(b),
             (FireBox::Module(a), FireBox::Module(b)) => a.equals(b),
             (FireBox::Thread(a), FireBox::Thread(b)) => a.equals(b),

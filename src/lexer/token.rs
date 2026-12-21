@@ -73,6 +73,8 @@ pub enum FireToken {
     Oper,
     Mod,
     Thread,
+    /// `map(K, V)`: the map type.
+    Map,
     Match,
     Try,
     Return,
@@ -174,6 +176,7 @@ impl FireToken {
             "func" => Some(Self::Func),
             "oper" => Some(Self::Oper),
             "thread" => Some(Self::Thread),
+            "map" => Some(Self::Map),
             "mod" => Some(Self::Mod),
             "match" => Some(Self::Match),
             "try" => Some(Self::Try),

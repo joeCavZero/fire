@@ -560,6 +560,40 @@ pub fn generate_type_expression(
             }
         },
 
+        // `map(K, V)`: a constant when K and V are known statically, otherwise
+        // both are evaluated and checked to be types at runtime.
+        FireTypeExpression::Map(key, value) => match static_type_from_expression(type_expression) {
+            Some(map_type) => {
+                context.push_const_and_const_instruction(
+                    env,
+                    FireValue::Box(FireBox::Type(map_type)),
+                    type_expression.position.clone(),
+                );
+
+                Ok(())
+            }
+
+            None => {
+                for part in [key, value] {
+                    match generate_type_expression(env, context, part) {
+                        Ok(()) => {}
+                        Err(e) => {
+                            return Err(e.push(FireError::InvalidState(
+                                "failed while generating map type".to_string(),
+                            )));
+                        }
+                    }
+                }
+
+                context.push_positioned_instruction(
+                    FireInstruction::CreateMapType,
+                    type_expression.position.clone(),
+                );
+
+                Ok(())
+            }
+        },
+
         FireTypeExpression::TypeLiteral(literal) => {
             generate_type_literal(env, context, literal, type_expression.position.clone())
         }
@@ -609,6 +643,15 @@ pub fn static_type_from_expression(
             Some(inner_type) => Some(FireType::Vector(Box::new(inner_type))),
             None => None,
         },
+        FireTypeExpression::Map(key, value) => {
+            match (
+                static_type_from_expression(key),
+                static_type_from_expression(value),
+            ) {
+                (Some(key), Some(value)) => Some(FireType::Map(Box::new(key), Box::new(value))),
+                _ => None,
+            }
+        }
         FireTypeExpression::TypeLiteral(_) => Some(FireType::Type),
         FireTypeExpression::Custom(_) => None,
     }

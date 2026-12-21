@@ -289,7 +289,7 @@ pub fn can_propagate_literal(literal: &FireLiteral) -> bool {
         FireLiteral::Module(_) => false,
         FireLiteral::Vector(_) => false,
         FireLiteral::Operation(_) => false,
-        FireLiteral::Object(_) => false,
+        FireLiteral::Map(_) => false,
     }
 }
 

@@ -128,6 +128,7 @@ fn parse_primary_type_expression(
         FireToken::Func => parse_builtin_type(ptokens, FireTypeExpression::Function),
         FireToken::Oper => parse_builtin_type(ptokens, FireTypeExpression::Operation),
         FireToken::Thread => parse_builtin_type(ptokens, FireTypeExpression::Thread),
+        FireToken::Map => parse_map_type_expression(ptokens),
 
         FireToken::LeftBracket => Err(FireError::new_positioned_message(
             "'[T]' is not a type (it is a vector holding the type T): write the vector type as 'T[]'"
@@ -390,5 +391,93 @@ fn parse_type_type_expression(
             position: type_token.position.clone(),
         })),
         position: type_token.position.clone(),
+    })
+}
+
+fn expect_map_type_token(
+    ptokens: &mut FirePeekablePositionedToken,
+    expected: FireToken,
+    message: &str,
+    position: &FirePosition,
+) -> Result<(), FireError> {
+    match ptokens.next() {
+        Some(token)
+            if std::mem::discriminant(&token.value) == std::mem::discriminant(&expected) =>
+        {
+            Ok(())
+        }
+        Some(token) => Err(FireError::new_positioned_message(
+            message.to_string(),
+            token.position.clone(),
+        )),
+        None => Err(FireError::new_positioned_message(
+            message.to_string(),
+            position.clone(),
+        )),
+    }
+}
+
+/// `map(K, V)`: the type of a map with keys of type K and values of type V.
+fn parse_map_type_expression(
+    ptokens: &mut FirePeekablePositionedToken,
+) -> Result<FirePositionedTypeExpression, FireError> {
+    let map_token = match ptokens.next() {
+        Some(token) => token.clone(),
+        None => return Err(FireError::SyntaxError("expected 'map'".to_string())),
+    };
+
+    let shape = "write the map type as 'map(K, V)', e.g. 'map(string, int)'";
+
+    match expect_map_type_token(
+        ptokens,
+        FireToken::LeftParenthesis,
+        &format!("expected '(' after 'map': {}", shape),
+        &map_token.position,
+    ) {
+        Ok(()) => {}
+        Err(e) => return Err(e),
+    }
+
+    let key_type = match parse_type_expression(ptokens) {
+        Ok(key_type) => key_type,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing the key type of 'map(K, V)'".to_string(),
+            )));
+        }
+    };
+
+    match expect_map_type_token(
+        ptokens,
+        FireToken::Comma,
+        &format!("expected ',' after the key type: {}", shape),
+        &map_token.position,
+    ) {
+        Ok(()) => {}
+        Err(e) => return Err(e),
+    }
+
+    let value_type = match parse_type_expression(ptokens) {
+        Ok(value_type) => value_type,
+        Err(e) => {
+            return Err(e.push(FireError::SyntaxError(
+                "failed while parsing the value type of 'map(K, V)'".to_string(),
+            )));
+        }
+    };
+
+    match expect_map_type_token(
+        ptokens,
+        FireToken::RightParenthesis,
+        &format!("expected ')' after the value type: {}", shape),
+        &map_token.position,
+    ) {
+        Ok(()) => {}
+        Err(e) => return Err(e),
+    }
+
+    Ok(FirePositioned {
+        value: FireTypeExpression::Map(Box::new(key_type), Box::new(value_type)),
+        position: map_token.position.clone(),
     })
 }

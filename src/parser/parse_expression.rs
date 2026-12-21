@@ -3,8 +3,9 @@ use crate::lexer::*;
 use crate::parser::parse_declaration_statement::*;
 use crate::parser::parse_function_literal::*;
 use crate::parser::parse_function_params::*;
+use crate::parser::parse_map_literal::*;
 use crate::parser::parse_module_literal::*;
-use crate::parser::parse_object_literal::*;
+use crate::parser::parse_object_fields::*;
 use crate::parser::parse_operation_literal::*;
 use crate::parser::parse_type_expression::*;
 use crate::parser::parse_type_literal::*;
@@ -452,7 +453,18 @@ fn parse_primary_expression(
             }
         }
         FireToken::LeftBracket => return parse_vector_literal(ptokens),
-        FireToken::LeftCurlyBrace => return parse_object_literal(ptokens),
+        FireToken::LeftCurlyBrace => return parse_map_literal(ptokens),
+        FireToken::Map => {
+            let position = primary_token.position.clone();
+
+            return match parse_type_expression(ptokens) {
+                Ok(type_expression) => Ok(FirePositioned {
+                    value: FireExpression::Type(type_expression),
+                    position,
+                }),
+                Err(e) => Err(e),
+            };
+        }
         FireToken::Oper => {
             let is_literal = match token_after_current(ptokens) {
                 Some(token) => match &token.value {

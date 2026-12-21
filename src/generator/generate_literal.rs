@@ -18,8 +18,8 @@ pub fn generate_literal(
         FireLiteral::Vector(values) => {
             return generate_vector_literal(env, context, values, literal.position.clone());
         }
-        FireLiteral::Object(fields) => {
-            return generate_object_literal(env, context, fields, literal.position.clone());
+        FireLiteral::Map(entries) => {
+            return generate_map_literal(env, context, entries, literal.position.clone());
         }
         _ => {}
     }
@@ -68,7 +68,7 @@ pub fn generate_literal(
                 }
             }
         }
-        FireLiteral::Object(_) => unreachable!(),
+        FireLiteral::Map(_) => unreachable!(),
     };
 
     context.push_const_and_const_instruction(env, value, literal.position.clone());
@@ -87,33 +87,28 @@ pub fn generate_type_literal(
     }
 }
 
-pub fn generate_object_literal(
+/// Pushes every key and value, left to right, then builds the map: keys are
+/// checked (and duplicates rejected) at runtime.
+pub fn generate_map_literal(
     env: &mut FireEnv,
     context: &mut FireGeneratorContext,
-    fields: &[FireObjectFieldLiteral],
+    entries: &[FireMapEntryLiteral],
     pos: FirePosition,
 ) -> Result<(), FireError> {
-    context.push_positioned_instruction(FireInstruction::CreateEmptyObject, pos);
-
-    for field in fields {
-        context
-            .push_positioned_instruction(FireInstruction::Duplicate, field.name.position.clone());
-
-        let name = env.ensure_pooled_name_ptr(field.name.value.clone());
-
-        match generate_expression(env, context, &field.value) {
-            Ok(()) => {}
-            Err(e) => {
-                return Err(e.push(FireError::InvalidState(
-                    "failed while generating generate_literal".to_string(),
-                )));
+    for entry in entries {
+        for expression in [&entry.key, &entry.value] {
+            match generate_expression(env, context, expression) {
+                Ok(()) => {}
+                Err(e) => {
+                    return Err(e.push(FireError::InvalidState(
+                        "failed while generating a map literal".to_string(),
+                    )));
+                }
             }
-        };
-        context.push_positioned_instruction(
-            FireInstruction::SetAttribute(name),
-            field.name.position.clone(),
-        );
+        }
     }
+
+    context.push_positioned_instruction(FireInstruction::CreateMap(entries.len()), pos);
 
     Ok(())
 }

@@ -715,6 +715,7 @@ fn value_kind_name(value: &FireValue) -> &'static str {
             FireBox::String(_) => "string",
             FireBox::Object(_) => "object",
             FireBox::Vector(_) => "vector",
+            FireBox::Map(_) => "map",
             FireBox::Type(_) => "type",
             FireBox::Module(_) => "module",
             FireBox::Thread(_) => "thread",
@@ -1543,18 +1544,93 @@ pub fn execute_instruction(
             }
         }
 
-        FireInstruction::CreateEmptyObject => {
-            let heap_ptr =
-                env.create_heap_value(FireValue::Box(FireBox::Object(FireObject::new_empty())));
+        FireInstruction::CreateMap(entries) => {
+            let cells =
+                match env.get_thread_latest_n_binded_stated_cells_cloned(thread, entries * 2) {
+                    Ok(cells) => cells,
+                    Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+                };
+
+            let mut map = FireMap::new_empty();
+
+            for pair in cells.chunks(2) {
+                let key_value = match env.get_value_from_cell(pair[0].value().clone()) {
+                    Ok(value) => value,
+                    Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+                };
+
+                let key = match FireMapKey::from_value(&key_value) {
+                    Ok(key) => key,
+                    Err(e) => return Err(e),
+                };
+
+                if map.has(&key) {
+                    return Err(FireError::DuplicateMapKey(format!(
+                        "the key {} appears twice in a map literal",
+                        key.describe()
+                    )));
+                }
+
+                map.insert(key, FireBinded::Mutable(pair[1].value().clone()));
+            }
+
+            match env.pop_thread_stack_n_times(thread, entries * 2) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+
+            let heap_ptr = env.create_heap_value(FireValue::Box(FireBox::Map(map)));
 
             match env.push_thread_binded_stated_cell(
                 thread,
                 FireBinded::Mutable(FireCell::Reference(heap_ptr)),
             ) {
                 Ok(()) => {}
-                Err(e) => {
-                    return Err(e.push(FireError::InvalidInstruction(instruction)));
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+        }
+
+        FireInstruction::CreateMapType => {
+            let cells = match env.get_thread_latest_n_binded_stated_cells_cloned(thread, 2) {
+                Ok(cells) => cells,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            let mut types = Vec::new();
+
+            for (cell, part) in cells.iter().zip(["key", "value"]) {
+                match env.get_value_from_cell(cell.value().clone()) {
+                    Ok(FireValue::Box(FireBox::Type(inner))) => types.push(inner),
+                    Ok(_) => {
+                        return Err(FireError::ExpectedType.push(
+                            FireError::new_positioned_message(
+                                format!("the {} of a map type 'map(K, V)' must be a type", part),
+                                instruction_position.clone(),
+                            ),
+                        ));
+                    }
+                    Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
                 }
+            }
+
+            let value_type = types.pop().unwrap();
+            let key_type = types.pop().unwrap();
+
+            let map_type = match env.get_cell_from_value(FireValue::Box(FireBox::Type(
+                FireType::Map(Box::new(key_type), Box::new(value_type)),
+            ))) {
+                Ok(cell) => cell,
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            };
+
+            match env.pop_thread_stack_n_times(thread, 2) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+
+            match env.push_thread_binded_stated_cell(thread, FireBinded::Mutable(map_type)) {
+                Ok(()) => {}
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
             }
         }
 
@@ -1764,6 +1840,10 @@ pub fn execute_instruction(
                                 return Err(FireError::ExpectedType);
                             }
 
+                            Some(FireValue::Box(FireBox::Map(_))) => {
+                                return Err(map_attribute_error(env, name_ptr));
+                            }
+
                             Some(_) => {
                                 return Err(FireError::ExpectedObject);
                             }
@@ -1828,6 +1908,13 @@ pub fn execute_instruction(
                                     Some(value) => value,
                                     None => return Err(FireError::AttributeNotFound(name_ptr)),
                                 },
+                            }
+                        }
+
+                        Some(FireValue::Box(FireBox::Map(_))) => {
+                            match map_method_as_cell(env, name_ptr) {
+                                Ok(value) => value,
+                                Err(e) => return Err(e),
                             }
                         }
 
@@ -3087,6 +3174,43 @@ pub fn execute_instruction(
                                         return Ok(None);
                                     }
 
+                                    if let Some(FireValue::Box(FireBox::Map(map))) =
+                                        env.get_heap(ptr)
+                                    {
+                                        let key = match FireMapKey::from_value(&index_value) {
+                                            Ok(key) => key,
+                                            Err(e) => return Err(e),
+                                        };
+
+                                        let value = match map.get(&key) {
+                                            Some(value) => value.clone(),
+                                            None => {
+                                                return Err(FireError::KeyNotFound(format!(
+                                                    "the map has no key {}: check with 'm.has(key)' before reading",
+                                                    key.describe()
+                                                )));
+                                            }
+                                        };
+
+                                        if let Err(e) = env.pop_thread_stack_n_times(thread, 2) {
+                                            return Err(
+                                                e.push(FireError::InvalidInstruction(instruction))
+                                            );
+                                        }
+
+                                        let value = inherit_binding_from_base(&object_cell, value);
+
+                                        if let Err(e) =
+                                            env.push_thread_binded_stated_cell(thread, value)
+                                        {
+                                            return Err(
+                                                e.push(FireError::InvalidInstruction(instruction))
+                                            );
+                                        }
+
+                                        return Ok(None);
+                                    }
+
                                     match env.get_heap(ptr) {
                                         Some(value) => value.clone(),
                                         None => {
@@ -3165,25 +3289,8 @@ pub fn execute_instruction(
                                     }
                                 }
 
-                                FireValue::Box(FireBox::Object(object)) => {
-                                    let name_ptr = match object_key {
-                                        Some(name_ptr) => name_ptr,
-                                        None => {
-                                            return Err(FireError::InvalidIndexTypeValue(
-                                                index_value,
-                                            ));
-                                        }
-                                    };
-
-                                    match object.fields.get(&name_ptr) {
-                                        Some(value) => value.clone(),
-                                        None => match custom_access_as_cell(env, unit, name_ptr) {
-                                            Some(value) => value,
-                                            None => {
-                                                return Err(FireError::AttributeNotFound(name_ptr));
-                                            }
-                                        },
-                                    }
+                                FireValue::Box(FireBox::Object(_)) => {
+                                    return Err(object_index_error());
                                 }
 
                                 FireValue::Box(FireBox::Type(FireType::Custom(custom_type))) => {
@@ -3449,23 +3556,20 @@ pub fn execute_instruction(
                                             *value = chars.into_iter().collect();
                                         }
 
-                                        Some(FireValue::Box(FireBox::Object(object))) => {
-                                            let name_ptr = match object_key {
-                                                Some(name_ptr) => name_ptr,
-                                                None => {
-                                                    return Err(FireError::InvalidIndexTypeValue(
-                                                        index_value,
-                                                    ));
-                                                }
+                                        Some(FireValue::Box(FireBox::Map(map))) => {
+                                            let key = match FireMapKey::from_value(&index_value) {
+                                                Ok(key) => key,
+                                                Err(e) => return Err(e),
                                             };
 
-                                            if let Some(existing) = object.fields.get(&name_ptr) {
-                                                if matches!(existing, FireBinded::Immutable(_)) {
-                                                    return Err(FireError::CannotMutateImmutable);
-                                                }
-                                            }
+                                            map.insert(
+                                                key,
+                                                FireBinded::Mutable(value_cell.value().clone()),
+                                            );
+                                        }
 
-                                            object.fields.insert(name_ptr, value_cell);
+                                        Some(FireValue::Box(FireBox::Object(_))) => {
+                                            return Err(object_index_error());
                                         }
 
                                         Some(FireValue::Box(FireBox::Type(FireType::Custom(
@@ -3876,6 +3980,185 @@ fn ensure_mutable_base(base: &FireBindedCell) -> Result<(), FireError> {
         FireBinded::Mutable(_) => Ok(()),
         FireBinded::Immutable(_) => Err(FireError::CannotMutateImmutable),
     }
+}
+
+fn object_index_error() -> FireError {
+    FireError::CannotIndexValue(
+        "objects are not indexable: read and write fields with '.' (o.x); for data keyed at runtime use a map ({\"x\" = 1})"
+            .to_string(),
+    )
+}
+
+const MAP_METHODS: [&str; 4] = ["has", "remove", "len", "keys"];
+
+fn map_attribute_error(env: &FireEnv, name_ptr: FireNamePoolPtr) -> FireError {
+    let name = env.get_pooled_name(name_ptr).cloned().unwrap_or_default();
+
+    FireError::UnsupportedOperation(format!(
+        "a map has no attribute '{}': entries are read and written with m[key]; '.' on a map only reaches the methods has, remove, len and keys",
+        name
+    ))
+}
+
+/// `m.has`, `m.remove`, `m.len` and `m.keys`: the only names '.' reaches on a
+/// map. Each method is one pinned native function, shared by every map; the
+/// map arrives as the first argument of the method call.
+fn map_method_as_cell(
+    env: &mut FireEnv,
+    name_ptr: FireNamePoolPtr,
+) -> Result<FireBindedCell, FireError> {
+    let name = match env.get_pooled_name(name_ptr) {
+        Some(name) => match MAP_METHODS.iter().find(|method| **method == name.as_str()) {
+            Some(method) => *method,
+            None => return Err(map_attribute_error(env, name_ptr)),
+        },
+        None => return Err(map_attribute_error(env, name_ptr)),
+    };
+
+    if let Some(ptr) = env.map_methods().get(name).copied() {
+        return Ok(FireBinded::Immutable(FireCell::Reference(ptr)));
+    }
+
+    let function = match name {
+        "has" => FireFunction::new_native(|ctx| {
+            let (map, key) = match map_method_args(ctx, "has", 1) {
+                Ok(args) => args,
+                Err(e) => return Err(e),
+            };
+
+            let key = match key {
+                Some(key) => key,
+                None => return Err(FireError::InvalidState("missing key".to_string())),
+            };
+
+            let has = match ctx.env().get_heap(map) {
+                Some(FireValue::Box(FireBox::Map(map))) => map.has(&key),
+                _ => return Err(FireError::ExpectedObject),
+            };
+
+            Ok(FireBinded::Mutable(FireCell::Bool(has)))
+        }),
+
+        "remove" => FireFunction::new_native(|ctx| {
+            match ctx.get_arg_cell(0) {
+                Some(FireBinded::Immutable(_)) => return Err(FireError::CannotMutateImmutable),
+                _ => {}
+            }
+
+            let (map, key) = match map_method_args(ctx, "remove", 1) {
+                Ok(args) => args,
+                Err(e) => return Err(e),
+            };
+
+            let key = match key {
+                Some(key) => key,
+                None => return Err(FireError::InvalidState("missing key".to_string())),
+            };
+
+            let removed = match ctx.env_mut().get_heap_mut(map) {
+                Some(FireValue::Box(FireBox::Map(map))) => map.remove(&key).is_some(),
+                _ => return Err(FireError::ExpectedObject),
+            };
+
+            Ok(FireBinded::Mutable(FireCell::Bool(removed)))
+        }),
+
+        "len" => FireFunction::new_native(|ctx| {
+            let (map, _) = match map_method_args(ctx, "len", 0) {
+                Ok(args) => args,
+                Err(e) => return Err(e),
+            };
+
+            let len = match ctx.env().get_heap(map) {
+                Some(FireValue::Box(FireBox::Map(map))) => map.len(),
+                _ => return Err(FireError::ExpectedObject),
+            };
+
+            Ok(FireBinded::Mutable(FireCell::Int(len as isize)))
+        }),
+
+        _ => FireFunction::new_native(|ctx| {
+            let (map, _) = match map_method_args(ctx, "keys", 0) {
+                Ok(args) => args,
+                Err(e) => return Err(e),
+            };
+
+            let keys: Vec<FireMapKey> = match ctx.env().get_heap(map) {
+                Some(FireValue::Box(FireBox::Map(map))) => map.keys().cloned().collect(),
+                _ => return Err(FireError::ExpectedObject),
+            };
+
+            let mut cells = Vec::new();
+
+            for key in keys {
+                match ctx.env_mut().get_cell_from_value(key.to_value()) {
+                    Ok(cell) => cells.push(FireBinded::Mutable(cell)),
+                    Err(e) => return Err(e),
+                }
+            }
+
+            Ok(ctx.create_mutable_box_binded_cell(FireBox::Vector(FireVector::new(cells))))
+        }),
+    };
+
+    let ptr = env.create_heap_value(FireValue::Box(FireBox::Function(function)));
+
+    env.pinned_mut().insert(ptr);
+    env.map_methods_mut().insert(name, ptr);
+
+    Ok(FireBinded::Immutable(FireCell::Reference(ptr)))
+}
+
+/// The map (first argument) and, for methods that take one, the key.
+fn map_method_args(
+    ctx: &FireNativeFunctionCallContext,
+    method: &str,
+    params: usize,
+) -> Result<(FireHeapPtr, Option<FireMapKey>), FireError> {
+    let found = ctx.args_len().saturating_sub(1);
+
+    if found != params {
+        return Err(FireError::UnsupportedOperation(format!(
+            "the map method '{}' takes {} argument{}, found {}",
+            method,
+            params,
+            if params == 1 { "" } else { "s" },
+            found
+        )));
+    }
+
+    let mut map = match ctx.get_arg_cell(0) {
+        Some(cell) => match cell.value() {
+            FireCell::Reference(ptr) => *ptr,
+            _ => return Err(FireError::ExpectedReference),
+        },
+        None => return Err(FireError::ExpectedReference),
+    };
+
+    while let Some(FireValue::Cell(FireCell::Reference(next))) = ctx.env().get_heap(map) {
+        map = *next;
+    }
+
+    let key = if params == 1 {
+        let cell = match ctx.get_arg_cell(1) {
+            Some(cell) => cell.value().clone(),
+            None => return Err(FireError::InvalidState("missing key".to_string())),
+        };
+
+        let value = match ctx.env().get_value_from_cell(cell) {
+            Ok(value) => value,
+            Err(e) => return Err(e),
+        };
+
+        match FireMapKey::from_value(&value) {
+            Ok(key) => Some(key),
+            Err(e) => return Err(e),
+        }
+    } else {
+        None
+    };
+
+    Ok((map, key))
 }
 
 fn custom_access_as_cell(

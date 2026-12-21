@@ -30,6 +30,7 @@ pub struct FireEnv {
     garbage_collector_interval: std::time::Duration,
     next_heap_ptr: usize,
     custom_access_cache: HashMap<FireNamePoolPtr, FireHeapPtr>,
+    map_methods: HashMap<&'static str, FireHeapPtr>,
 }
 
 impl FireEnv {
@@ -42,6 +43,7 @@ impl FireEnv {
             active_threads: HashSet::new(),
             next_heap_ptr: 0,
             custom_access_cache: HashMap::new(),
+            map_methods: HashMap::new(),
         }
     }
 
@@ -71,6 +73,16 @@ impl FireEnv {
 
     pub fn custom_access_cache_mut(&mut self) -> &mut HashMap<FireNamePoolPtr, FireHeapPtr> {
         &mut self.custom_access_cache
+    }
+
+    /// Native map methods (`has`, `remove`, `len`, `keys`), created once and
+    /// pinned so the collector never frees them.
+    pub fn map_methods(&self) -> &HashMap<&'static str, FireHeapPtr> {
+        &self.map_methods
+    }
+
+    pub fn map_methods_mut(&mut self) -> &mut HashMap<&'static str, FireHeapPtr> {
+        &mut self.map_methods
     }
 
     pub fn active_threads(&self) -> &HashSet<FireHeapPtr> {

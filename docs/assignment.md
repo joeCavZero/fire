@@ -30,7 +30,7 @@ x, p.x, v[i], m:n = 1, 2, 3, 4;
 a, b = 1;                    // b = nil
 ```
 
-- Valid targets: `x`, `object.field`, `vector[index]`, `module:member`.
+- Valid targets: `x`, `object.field`, `vector[index]`, `map[key]`, `module:member`.
 - The whole right-hand side is evaluated (left to right) before the first
   assignment. Targets are then assigned left to right, and each target's
   object/index is evaluated at its turn: `i, v[i] = 1, 9;` assigns `i = 1`
@@ -74,7 +74,7 @@ for (var i = 0; i < n; i++) { }
 ## Return
 
 Functions return a single value. `return a, b;` is an error; return a vector
-or an object instead.
+or a map instead.
 
 ## `as` as a statement
 

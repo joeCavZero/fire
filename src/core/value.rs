@@ -263,6 +263,25 @@ impl FireValue {
                 Ok(FireValue::Box(FireBox::Vector(vector)))
             }
 
+            // Map with key and value type checks
+            (FireValue::Box(FireBox::Map(map)), FireType::Map(key_type, value_type)) => {
+                for (key, value) in map.entries() {
+                    if !key_type.equals(&FireType::Any) && !key.has_type(&key_type) {
+                        return Err(FireError::InvalidConversion { from, to });
+                    }
+
+                    if !value_type.equals(&FireType::Any)
+                        && cell_to_value(value.value())
+                            .convert((*value_type).clone())
+                            .is_err()
+                    {
+                        return Err(FireError::InvalidConversion { from, to });
+                    }
+                }
+
+                Ok(FireValue::Box(FireBox::Map(map)))
+            }
+
             // Custom structural cast
             (value, FireType::Custom(custom_type)) => {
                 if value_impl_custom_type(&value, &custom_type) {
@@ -292,6 +311,7 @@ impl FireValue {
                     FireValue::Box(
                         FireBox::Object(_)
                         | FireBox::Vector(_)
+                        | FireBox::Map(_)
                         | FireBox::Type(_)
                         | FireBox::Module(_)
                         | FireBox::Thread(_)

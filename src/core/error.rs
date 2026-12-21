@@ -158,6 +158,15 @@ pub enum FireError {
 
     CannotSetIndex(String),
 
+    /// Reading a key that is not in a map (`m["missing"]`); check with `has`.
+    KeyNotFound(String),
+
+    /// A value that cannot be a map key (float, nil, reference...).
+    InvalidMapKey(String),
+
+    /// The same key written twice in one map literal (`{"a" = 1, "a" = 2}`).
+    DuplicateMapKey(String),
+
     // ======================
     // Erros de chamada
     // ======================

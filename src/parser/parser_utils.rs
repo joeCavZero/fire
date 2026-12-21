@@ -189,6 +189,7 @@ pub fn describe_token(token: &FireToken) -> String {
         FireToken::Oper => "oper",
         FireToken::Mod => "mod",
         FireToken::Thread => "thread",
+        FireToken::Map => "map",
         FireToken::Match => "match",
         FireToken::Try => "try",
         FireToken::Return => "return",

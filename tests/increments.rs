@@ -209,7 +209,7 @@ fn increment_and_decrement_run() {
     assert_eq!(run_int("var i = 1; i++; i++; i--; return i;"), 2);
     assert_eq!(
         run_int(
-            "var o = {x = 1}; var v = [10]; mod m { var n = 5; }
+            "type T { var x: int; } var o = T:{x = 1}; var v = [10]; mod m { var n = 5; }
              o.x++; v[0]--; m:n++;
              return o.x * 100 + v[0] + m:n * 1000;"
         ),
@@ -230,7 +230,8 @@ fn increment_respects_const() {
     assert!(run("const c = 1; c++; return c;").is_err());
     assert!(run("const c = 1; c--; return c;").is_err());
     // Deep const: fields of a constant object are constant too.
-    assert!(run("const o = {x = 1}; o.x++; return o.x;").is_err());
+    assert!(run("type T { var x: int; } const o = T:{x = 1}; o.x++; return o.x;").is_err());
+    assert!(run(r#"const m = {"x" = 1}; m["x"]++; return m["x"];"#).is_err());
 }
 
 #[test]
@@ -244,12 +245,18 @@ fn double_negation_is_written_with_parentheses() {
 fn increment_uses_custom_add_and_subtract() {
     let mut env = FireEnv::new();
 
-    // `__add` / `__sub` receive (object, 1) and return the new object.
+    // `__add` / `__sub` receive (map, 1) and return a new map.
     let (add, _) = env
-        .load_function_from_source("return func(a, b) { return {n = a.n + b * 10}; };", 0)
+        .load_function_from_source(
+            r#"return func(a, b) { return {"n" = a["n"] + b * 10}; };"#,
+            0,
+        )
         .expect("add function");
     let (subtract, _) = env
-        .load_function_from_source("return func(a, b) { return {n = a.n - b * 100}; };", 0)
+        .load_function_from_source(
+            r#"return func(a, b) { return {"n" = a["n"] - b * 100}; };"#,
+            0,
+        )
         .expect("subtract function");
 
     let resolve = |function: FireHeapPtr| FireNativeFunction {
@@ -283,7 +290,7 @@ fn increment_uses_custom_add_and_subtract() {
     );
 
     match run_using(
-        "var o = {n = 1000}; o++; o++; o--; return o.n;",
+        r#"var o = {"n" = 1000}; o++; o++; o--; return o["n"];"#,
         &unit,
         &mut env,
     ) {

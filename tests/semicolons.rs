@@ -87,12 +87,12 @@ fn block_statements_take_no_semicolon() {
 #[test]
 fn expressions_ending_in_brace_take_semicolon() {
     let statements = script_statements(
-        "var f = func() { return 1; };
-         var o = {x = 1};
+        r#"var f = func() { return 1; };
+         var o = {"x" = 1};
          const m = mod { var y = 2; };
          var t = type { var z: int; };
          var op = oper(a, b) { return a; };
-         (func() { return 1; })();",
+         (func() { return 1; })();"#,
     );
     assert_eq!(statements.len(), 6);
 }
@@ -222,7 +222,7 @@ fn expressions_ending_in_brace_still_need_semicolon() {
         "identifier 'f' after an expression is read as an infix operation; if it starts a new statement, add ';' before it",
     );
     assert_error(
-        script("var o = {x = 1}\nvar p = 2;"),
+        script("var o = {\"x\" = 1}\nvar p = 2;"),
         "missing ';' after variable declaration: expected ';', found 'var'",
     );
     assert_error(
@@ -286,14 +286,14 @@ fn identifier_after_expression_is_an_infix_operation_even_across_lines() {
 
 #[test]
 fn runs_code_with_mandatory_semicolons() {
-    let source = "
+    let source = r#"
         var add = func(a, b) {
-            var o = {sum = a + b};;
-            if o.sum > 10 { return 10; }
-            return o.sum;
+            var o = {"sum" = a + b};;
+            if o["sum"] > 10 { return 10; }
+            return o["sum"];
         };
         return add;
-    ";
+    "#;
 
     match run_function(
         source,

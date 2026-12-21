@@ -15,11 +15,12 @@ pub enum FireInstruction {
 
     PushString(FireNamePoolPtr),
 
-    CreateEmptyObject,
     CreateEmptyModule,
     CreateVector(usize),    // ...|v0|v1|...|vn| ---> ...|vector|
     CreateSuperType(usize), // creates a new type with usize supers (on stack)
     CreateVectorType,       // ...|type| ---> ...|type[]| , fails when the value is not a type
+    CreateMap(usize),       // ...|k0|v0|...|kn|vn| ---> ...|map| , n + 1 entries
+    CreateMapType,          // ...|K|V| ---> ...|map(K, V)| , fails when K or V is not a type
     CreateTypedObject,
 
     Convert,
@@ -84,6 +85,7 @@ impl FireInstruction {
             | (Self::StoreLocal(left), Self::StoreLocal(right))
             | (Self::CreateSuperType(left), Self::CreateSuperType(right))
             | (Self::CreateVector(left), Self::CreateVector(right))
+            | (Self::CreateMap(left), Self::CreateMap(right))
             | (Self::FunctionCall(left), Self::FunctionCall(right))
             | (Self::TryFunctionCall(left), Self::TryFunctionCall(right))
             | (Self::Jump(left), Self::Jump(right))
