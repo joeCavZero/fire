@@ -1,0 +1,4 @@
+node_modules/**
+examples/**
+.gitignore
+package-lock.json

@@ -1,0 +1,1640 @@
+>// Fire sample: every construct of the core language, no ecosystem names.
+#^^ source.fire comment.line.double-slash.fire punctuation.definition.comment.fire
+#  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.fire comment.line.double-slash.fire
+>/* Block comments
+#^^ source.fire comment.block.fire punctuation.definition.comment.begin.fire
+#  ^^^^^^^^^^^^^^^^ source.fire comment.block.fire
+>   span lines. */
+#^^^^^^^^^^^^^^^ source.fire comment.block.fire
+#               ^^ source.fire comment.block.fire punctuation.definition.comment.end.fire
+>
+>const LIMIT: int = 10;
+#^^^^^ source.fire storage.modifier.fire
+#     ^ source.fire
+#      ^^^^^ source.fire variable.other.declaration.fire
+#           ^ source.fire punctuation.separator.type.fire
+#            ^ source.fire
+#             ^^^ source.fire support.type.primitive.fire
+#                ^ source.fire
+#                 ^ source.fire keyword.operator.assignment.fire
+#                  ^ source.fire
+#                   ^^ source.fire constant.numeric.integer.fire
+#                     ^ source.fire punctuation.terminator.statement.fire
+>var counter = 0;
+#^^^ source.fire storage.type.fire
+#   ^ source.fire
+#    ^^^^^^^ source.fire variable.other.declaration.fire
+#           ^ source.fire
+#            ^ source.fire keyword.operator.assignment.fire
+#             ^ source.fire
+#              ^ source.fire constant.numeric.integer.fire
+#               ^ source.fire punctuation.terminator.statement.fire
+>var label: string|nil = nil;
+#^^^ source.fire storage.type.fire
+#   ^ source.fire
+#    ^^^^^ source.fire variable.other.declaration.fire
+#         ^ source.fire punctuation.separator.type.fire
+#          ^ source.fire
+#           ^^^^^^ source.fire support.type.primitive.fire
+#                 ^ source.fire keyword.operator.type.union.fire
+#                  ^^^ source.fire support.type.primitive.fire
+#                     ^ source.fire
+#                      ^ source.fire keyword.operator.assignment.fire
+#                       ^ source.fire
+#                        ^^^ source.fire constant.language.nil.fire
+#                           ^ source.fire punctuation.terminator.statement.fire
+>
+>const mod settings {
+#^^^^^ source.fire storage.modifier.fire
+#     ^ source.fire
+#      ^^^ source.fire storage.type.module.fire
+#         ^ source.fire
+#          ^^^^^^^^ source.fire entity.name.namespace.fire
+#                  ^ source.fire
+#                   ^ source.fire punctuation.section.brackets.fire
+>    const depth = 3;
+#^^^^ source.fire
+#    ^^^^^ source.fire storage.modifier.fire
+#         ^ source.fire
+#          ^^^^^ source.fire variable.other.declaration.fire
+#               ^ source.fire
+#                ^ source.fire keyword.operator.assignment.fire
+#                 ^ source.fire
+#                  ^ source.fire constant.numeric.integer.fire
+#                   ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>mod geo {
+#^^^ source.fire storage.type.module.fire
+#   ^ source.fire
+#    ^^^ source.fire entity.name.namespace.fire
+#       ^ source.fire
+#        ^ source.fire punctuation.section.brackets.fire
+>    const origin_x = 0;
+#^^^^ source.fire
+#    ^^^^^ source.fire storage.modifier.fire
+#         ^ source.fire
+#          ^^^^^^^^ source.fire variable.other.declaration.fire
+#                  ^ source.fire
+#                   ^ source.fire keyword.operator.assignment.fire
+#                    ^ source.fire
+#                     ^ source.fire constant.numeric.integer.fire
+#                      ^ source.fire punctuation.terminator.statement.fire
+>
+>    func make() -> Point {
+#^^^^ source.fire
+#    ^^^^ source.fire storage.type.function.fire
+#        ^ source.fire
+#         ^^^^ source.fire entity.name.function.fire
+#             ^ source.fire punctuation.definition.parameters.begin.fire
+#              ^ source.fire punctuation.definition.parameters.end.fire
+#               ^ source.fire
+#                ^^ source.fire keyword.operator.arrow.fire
+#                  ^ source.fire
+#                   ^^^^^ source.fire entity.name.type.fire
+#                        ^ source.fire
+#                         ^ source.fire punctuation.section.brackets.fire
+>        return geo:Point:{x = 1};
+#^^^^^^^^ source.fire
+#        ^^^^^^ source.fire keyword.control.fire
+#              ^ source.fire
+#               ^^^ source.fire entity.name.namespace.fire
+#                  ^ source.fire punctuation.accessor.module.fire
+#                   ^^^^^ source.fire entity.name.type.fire
+#                        ^ source.fire punctuation.accessor.module.fire
+#                         ^ source.fire punctuation.section.brackets.fire
+#                          ^ source.fire variable.other.fire
+#                           ^ source.fire
+#                            ^ source.fire keyword.operator.assignment.fire
+#                             ^ source.fire
+#                              ^ source.fire constant.numeric.integer.fire
+#                               ^ source.fire punctuation.section.brackets.fire
+#                                ^ source.fire punctuation.terminator.statement.fire
+>    }
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+>
+>    type Point {
+#^^^^ source.fire
+#    ^^^^ source.fire storage.type.type.fire
+#        ^ source.fire
+#         ^^^^^ source.fire entity.name.type.fire
+#              ^ source.fire
+#               ^ source.fire punctuation.section.brackets.fire
+>        var x: int = 0;
+#^^^^^^^^ source.fire
+#        ^^^ source.fire storage.type.fire
+#           ^ source.fire
+#            ^ source.fire variable.other.declaration.fire
+#             ^ source.fire punctuation.separator.type.fire
+#              ^ source.fire
+#               ^^^ source.fire support.type.primitive.fire
+#                  ^ source.fire
+#                   ^ source.fire keyword.operator.assignment.fire
+#                    ^ source.fire
+#                     ^ source.fire constant.numeric.integer.fire
+#                      ^ source.fire punctuation.terminator.statement.fire
+>        var y: int = 0;
+#^^^^^^^^ source.fire
+#        ^^^ source.fire storage.type.fire
+#           ^ source.fire
+#            ^ source.fire variable.other.declaration.fire
+#             ^ source.fire punctuation.separator.type.fire
+#              ^ source.fire
+#               ^^^ source.fire support.type.primitive.fire
+#                  ^ source.fire
+#                   ^ source.fire keyword.operator.assignment.fire
+#                    ^ source.fire
+#                     ^ source.fire constant.numeric.integer.fire
+#                      ^ source.fire punctuation.terminator.statement.fire
+>        const dims = 2;
+#^^^^^^^^ source.fire
+#        ^^^^^ source.fire storage.modifier.fire
+#             ^ source.fire
+#              ^^^^ source.fire variable.other.declaration.fire
+#                  ^ source.fire
+#                   ^ source.fire keyword.operator.assignment.fire
+#                    ^ source.fire
+#                     ^ source.fire constant.numeric.integer.fire
+#                      ^ source.fire punctuation.terminator.statement.fire
+>
+>        func length(self) -> f32 {
+#^^^^^^^^ source.fire
+#        ^^^^ source.fire storage.type.function.fire
+#            ^ source.fire
+#             ^^^^^^ source.fire entity.name.function.fire
+#                   ^ source.fire punctuation.definition.parameters.begin.fire
+#                    ^^^^ source.fire variable.parameter.fire
+#                        ^ source.fire punctuation.definition.parameters.end.fire
+#                         ^ source.fire
+#                          ^^ source.fire keyword.operator.arrow.fire
+#                            ^ source.fire
+#                             ^^^ source.fire support.type.primitive.fire
+#                                ^ source.fire
+#                                 ^ source.fire punctuation.section.brackets.fire
+>            return ((self.x * self.x + self.y * self.y) as f32) ** 0.5;
+#^^^^^^^^^^^^ source.fire
+#            ^^^^^^ source.fire keyword.control.fire
+#                  ^ source.fire
+#                   ^ source.fire punctuation.section.brackets.fire
+#                    ^ source.fire punctuation.section.brackets.fire
+#                     ^^^^ source.fire variable.other.fire
+#                         ^ source.fire punctuation.accessor.fire
+#                          ^ source.fire variable.other.property.fire
+#                           ^ source.fire
+#                            ^ source.fire keyword.operator.arithmetic.fire
+#                             ^ source.fire
+#                              ^^^^ source.fire variable.other.fire
+#                                  ^ source.fire punctuation.accessor.fire
+#                                   ^ source.fire variable.other.property.fire
+#                                    ^ source.fire
+#                                     ^ source.fire keyword.operator.arithmetic.fire
+#                                      ^ source.fire
+#                                       ^^^^ source.fire variable.other.fire
+#                                           ^ source.fire punctuation.accessor.fire
+#                                            ^ source.fire variable.other.property.fire
+#                                             ^ source.fire
+#                                              ^ source.fire keyword.operator.arithmetic.fire
+#                                               ^ source.fire
+#                                                ^^^^ source.fire variable.other.fire
+#                                                    ^ source.fire punctuation.accessor.fire
+#                                                     ^ source.fire variable.other.property.fire
+#                                                      ^ source.fire punctuation.section.brackets.fire
+#                                                       ^ source.fire
+#                                                        ^^ source.fire keyword.operator.as.fire
+#                                                          ^ source.fire
+#                                                           ^^^ source.fire support.type.primitive.fire
+#                                                              ^ source.fire punctuation.section.brackets.fire
+#                                                               ^ source.fire
+#                                                                ^^ source.fire keyword.operator.arithmetic.fire
+#                                                                  ^ source.fire
+#                                                                   ^^^ source.fire constant.numeric.float.fire
+#                                                                      ^ source.fire punctuation.terminator.statement.fire
+>        }
+#^^^^^^^^ source.fire
+#        ^ source.fire punctuation.section.brackets.fire
+>    }
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>type Named: geo:Point {
+#^^^^ source.fire storage.type.type.fire
+#    ^ source.fire
+#     ^^^^^ source.fire entity.name.type.fire
+#          ^ source.fire punctuation.separator.inheritance.fire
+#           ^ source.fire
+#            ^^^ source.fire entity.name.namespace.fire
+#               ^ source.fire punctuation.accessor.module.fire
+#                ^^^^^ source.fire entity.name.type.fire
+#                     ^ source.fire
+#                      ^ source.fire punctuation.section.brackets.fire
+>    var name: string = "";
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^ source.fire variable.other.declaration.fire
+#            ^ source.fire punctuation.separator.type.fire
+#             ^ source.fire
+#              ^^^^^^ source.fire support.type.primitive.fire
+#                    ^ source.fire
+#                     ^ source.fire keyword.operator.assignment.fire
+#                      ^ source.fire
+#                       ^ source.fire string.quoted.double.fire punctuation.definition.string.begin.fire
+#                        ^ source.fire string.quoted.double.fire punctuation.definition.string.end.fire
+#                         ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>oper plus(a: int, b: int) -> int {
+#^^^^ source.fire storage.type.function.fire
+#    ^ source.fire
+#     ^^^^ source.fire entity.name.function.fire
+#         ^ source.fire punctuation.definition.parameters.begin.fire
+#          ^ source.fire variable.parameter.fire
+#           ^ source.fire punctuation.separator.type.fire
+#            ^ source.fire
+#             ^^^ source.fire support.type.primitive.fire
+#                ^ source.fire punctuation.separator.parameter.fire
+#                 ^ source.fire
+#                  ^ source.fire variable.parameter.fire
+#                   ^ source.fire punctuation.separator.type.fire
+#                    ^ source.fire
+#                     ^^^ source.fire support.type.primitive.fire
+#                        ^ source.fire punctuation.definition.parameters.end.fire
+#                         ^ source.fire
+#                          ^^ source.fire keyword.operator.arrow.fire
+#                            ^ source.fire
+#                             ^^^ source.fire support.type.primitive.fire
+#                                ^ source.fire
+#                                 ^ source.fire punctuation.section.brackets.fire
+>    return a + b;
+#^^^^ source.fire
+#    ^^^^^^ source.fire keyword.control.fire
+#          ^ source.fire
+#           ^ source.fire variable.other.fire
+#            ^ source.fire
+#             ^ source.fire keyword.operator.arithmetic.fire
+#              ^ source.fire
+#               ^ source.fire variable.other.fire
+#                ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>func numbers() -> vec[int|string] {
+#^^^^ source.fire storage.type.function.fire
+#    ^ source.fire
+#     ^^^^^^^ source.fire entity.name.function.fire
+#            ^ source.fire punctuation.definition.parameters.begin.fire
+#             ^ source.fire punctuation.definition.parameters.end.fire
+#              ^ source.fire
+#               ^^ source.fire keyword.operator.arrow.fire
+#                 ^ source.fire
+#                  ^^^ source.fire support.type.primitive.fire
+#                     ^ source.fire punctuation.definition.generic.begin.fire
+#                      ^^^ source.fire support.type.primitive.fire
+#                         ^ source.fire keyword.operator.type.union.fire
+#                          ^^^^^^ source.fire support.type.primitive.fire
+#                                ^ source.fire punctuation.definition.generic.end.fire
+#                                 ^ source.fire
+#                                  ^ source.fire punctuation.section.brackets.fire
+>    return [1, 1i, 10u as int, 1_000, "a"];
+#^^^^ source.fire
+#    ^^^^^^ source.fire keyword.control.fire
+#          ^ source.fire
+#           ^ source.fire punctuation.section.brackets.fire
+#            ^ source.fire constant.numeric.integer.fire
+#             ^ source.fire punctuation.separator.comma.fire
+#              ^ source.fire
+#               ^ source.fire constant.numeric.integer.fire
+#                ^ source.fire constant.numeric.integer.fire storage.type.numeric.fire
+#                 ^ source.fire punctuation.separator.comma.fire
+#                  ^ source.fire
+#                   ^^ source.fire constant.numeric.integer.fire
+#                     ^ source.fire constant.numeric.integer.fire storage.type.numeric.fire
+#                      ^ source.fire
+#                       ^^ source.fire keyword.operator.as.fire
+#                         ^ source.fire
+#                          ^^^ source.fire support.type.primitive.fire
+#                             ^ source.fire punctuation.separator.comma.fire
+#                              ^ source.fire
+#                               ^^^^^ source.fire constant.numeric.integer.fire
+#                                    ^ source.fire punctuation.separator.comma.fire
+#                                     ^ source.fire
+#                                      ^ source.fire string.quoted.double.fire punctuation.definition.string.begin.fire
+#                                       ^ source.fire string.quoted.double.fire
+#                                        ^ source.fire string.quoted.double.fire punctuation.definition.string.end.fire
+#                                         ^ source.fire punctuation.section.brackets.fire
+#                                          ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>func sizes(m: map[string -> vec[int]], rest...) -> map[string -> int] {
+#^^^^ source.fire storage.type.function.fire
+#    ^ source.fire
+#     ^^^^^ source.fire entity.name.function.fire
+#          ^ source.fire punctuation.definition.parameters.begin.fire
+#           ^ source.fire variable.parameter.fire
+#            ^ source.fire punctuation.separator.type.fire
+#             ^ source.fire
+#              ^^^ source.fire support.type.primitive.fire
+#                 ^ source.fire punctuation.definition.generic.begin.fire
+#                  ^^^^^^ source.fire support.type.primitive.fire
+#                        ^ source.fire
+#                         ^^ source.fire keyword.operator.arrow.fire
+#                           ^ source.fire
+#                            ^^^ source.fire support.type.primitive.fire
+#                               ^ source.fire punctuation.definition.generic.begin.fire
+#                                ^^^ source.fire support.type.primitive.fire
+#                                   ^ source.fire punctuation.definition.generic.end.fire
+#                                    ^ source.fire punctuation.definition.generic.end.fire
+#                                     ^ source.fire punctuation.separator.parameter.fire
+#                                      ^ source.fire
+#                                       ^^^^ source.fire variable.parameter.fire
+#                                           ^^^ source.fire keyword.operator.variadic.fire
+#                                              ^ source.fire punctuation.definition.parameters.end.fire
+#                                               ^ source.fire
+#                                                ^^ source.fire keyword.operator.arrow.fire
+#                                                  ^ source.fire
+#                                                   ^^^ source.fire support.type.primitive.fire
+#                                                      ^ source.fire punctuation.definition.generic.begin.fire
+#                                                       ^^^^^^ source.fire support.type.primitive.fire
+#                                                             ^ source.fire
+#                                                              ^^ source.fire keyword.operator.arrow.fire
+#                                                                ^ source.fire
+#                                                                 ^^^ source.fire support.type.primitive.fire
+#                                                                    ^ source.fire punctuation.definition.generic.end.fire
+#                                                                     ^ source.fire
+#                                                                      ^ source.fire punctuation.section.brackets.fire
+>    var out: map[string -> int] = {};
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^ source.fire variable.other.declaration.fire
+#           ^ source.fire punctuation.separator.type.fire
+#            ^ source.fire
+#             ^^^ source.fire support.type.primitive.fire
+#                ^ source.fire punctuation.definition.generic.begin.fire
+#                 ^^^^^^ source.fire support.type.primitive.fire
+#                       ^ source.fire
+#                        ^^ source.fire keyword.operator.arrow.fire
+#                          ^ source.fire
+#                           ^^^ source.fire support.type.primitive.fire
+#                              ^ source.fire punctuation.definition.generic.end.fire
+#                               ^ source.fire
+#                                ^ source.fire keyword.operator.assignment.fire
+#                                 ^ source.fire
+#                                  ^ source.fire punctuation.section.brackets.fire
+#                                   ^ source.fire punctuation.section.brackets.fire
+#                                    ^ source.fire punctuation.terminator.statement.fire
+>    for each key: string, list: vec[int] in m {
+#^^^^ source.fire
+#    ^^^ source.fire keyword.control.loop.fire
+#       ^ source.fire
+#        ^^^^ source.fire keyword.control.loop.each.fire
+#            ^ source.fire
+#             ^^^ source.fire variable.other.declaration.fire
+#                ^ source.fire punctuation.separator.type.fire
+#                 ^ source.fire
+#                  ^^^^^^ source.fire support.type.primitive.fire
+#                        ^ source.fire punctuation.separator.comma.fire
+#                         ^ source.fire
+#                          ^^^^ source.fire variable.other.declaration.fire
+#                              ^ source.fire punctuation.separator.type.fire
+#                               ^ source.fire
+#                                ^^^ source.fire support.type.primitive.fire
+#                                   ^ source.fire punctuation.definition.generic.begin.fire
+#                                    ^^^ source.fire support.type.primitive.fire
+#                                       ^ source.fire punctuation.definition.generic.end.fire
+#                                        ^ source.fire
+#                                         ^^ source.fire keyword.control.loop.in.fire
+#                                           ^ source.fire
+#                                            ^ source.fire variable.other.fire
+#                                             ^ source.fire
+#                                              ^ source.fire punctuation.section.brackets.fire
+>        out[key] = list.len();
+#^^^^^^^^ source.fire
+#        ^^^ source.fire variable.other.fire
+#           ^ source.fire punctuation.section.brackets.fire
+#            ^^^ source.fire variable.other.fire
+#               ^ source.fire punctuation.section.brackets.fire
+#                ^ source.fire
+#                 ^ source.fire keyword.operator.assignment.fire
+#                  ^ source.fire
+#                   ^^^^ source.fire variable.other.fire
+#                       ^ source.fire punctuation.accessor.fire
+#                        ^^^ source.fire entity.name.function.call.fire
+#                           ^ source.fire punctuation.section.brackets.fire
+#                            ^ source.fire punctuation.section.brackets.fire
+#                             ^ source.fire punctuation.terminator.statement.fire
+>    }
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+>    return out;
+#^^^^ source.fire
+#    ^^^^^^ source.fire keyword.control.fire
+#          ^ source.fire
+#           ^^^ source.fire variable.other.fire
+#              ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>func literals() {
+#^^^^ source.fire storage.type.function.fire
+#    ^ source.fire
+#     ^^^^^^^^ source.fire entity.name.function.fire
+#             ^ source.fire punctuation.definition.parameters.begin.fire
+#              ^ source.fire punctuation.definition.parameters.end.fire
+#               ^ source.fire
+#                ^ source.fire punctuation.section.brackets.fire
+>    var b = 255b;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^ source.fire variable.other.declaration.fire
+#         ^ source.fire
+#          ^ source.fire keyword.operator.assignment.fire
+#           ^ source.fire
+#            ^^^ source.fire constant.numeric.integer.fire
+#               ^ source.fire constant.numeric.integer.fire storage.type.numeric.fire
+#                ^ source.fire punctuation.terminator.statement.fire
+>    var f = 1.5;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^ source.fire variable.other.declaration.fire
+#         ^ source.fire
+#          ^ source.fire keyword.operator.assignment.fire
+#           ^ source.fire
+#            ^^^ source.fire constant.numeric.float.fire
+#               ^ source.fire punctuation.terminator.statement.fire
+>    var g = 2.5f64;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^ source.fire variable.other.declaration.fire
+#         ^ source.fire
+#          ^ source.fire keyword.operator.assignment.fire
+#           ^ source.fire
+#            ^^^ source.fire constant.numeric.float.fire
+#               ^^^ source.fire constant.numeric.float.fire storage.type.numeric.fire
+#                  ^ source.fire punctuation.terminator.statement.fire
+>    var h = 3.0f32;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^ source.fire variable.other.declaration.fire
+#         ^ source.fire
+#          ^ source.fire keyword.operator.assignment.fire
+#           ^ source.fire
+#            ^^^ source.fire constant.numeric.float.fire
+#               ^^^ source.fire constant.numeric.float.fire storage.type.numeric.fire
+#                  ^ source.fire punctuation.terminator.statement.fire
+>    var dotted = 1_._0;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^^ source.fire variable.other.declaration.fire
+#              ^ source.fire
+#               ^ source.fire keyword.operator.assignment.fire
+#                ^ source.fire
+#                 ^^^^^ source.fire constant.numeric.float.fire
+#                      ^ source.fire punctuation.terminator.statement.fire
+>    var yes = true;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^ source.fire variable.other.declaration.fire
+#           ^ source.fire
+#            ^ source.fire keyword.operator.assignment.fire
+#             ^ source.fire
+#              ^^^^ source.fire constant.language.boolean.fire
+#                  ^ source.fire punctuation.terminator.statement.fire
+>    var no = false;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^ source.fire variable.other.declaration.fire
+#          ^ source.fire
+#           ^ source.fire keyword.operator.assignment.fire
+#            ^ source.fire
+#             ^^^^^ source.fire constant.language.boolean.fire
+#                  ^ source.fire punctuation.terminator.statement.fire
+>    var nothing = nil;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^^^ source.fire variable.other.declaration.fire
+#               ^ source.fire
+#                ^ source.fire keyword.operator.assignment.fire
+#                 ^ source.fire
+#                  ^^^ source.fire constant.language.nil.fire
+#                     ^ source.fire punctuation.terminator.statement.fire
+>    var text = "tab\t quote\" newline\n byte\x41 backslash\\";
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^ source.fire variable.other.declaration.fire
+#            ^ source.fire
+#             ^ source.fire keyword.operator.assignment.fire
+#              ^ source.fire
+#               ^ source.fire string.quoted.double.fire punctuation.definition.string.begin.fire
+#                ^^^ source.fire string.quoted.double.fire
+#                   ^^ source.fire string.quoted.double.fire constant.character.escape.fire
+#                     ^^^^^^ source.fire string.quoted.double.fire
+#                           ^^ source.fire string.quoted.double.fire constant.character.escape.fire
+#                             ^^^^^^^^ source.fire string.quoted.double.fire
+#                                     ^^ source.fire string.quoted.double.fire constant.character.escape.fire
+#                                       ^^^^^ source.fire string.quoted.double.fire
+#                                            ^^^^ source.fire string.quoted.double.fire constant.character.escape.fire
+#                                                ^^^^^^^^^^ source.fire string.quoted.double.fire
+#                                                          ^^ source.fire string.quoted.double.fire constant.character.escape.fire
+#                                                            ^ source.fire string.quoted.double.fire punctuation.definition.string.end.fire
+#                                                             ^ source.fire punctuation.terminator.statement.fire
+>    var hashed = #"may hold "quotes" and \n escapes"#;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^^ source.fire variable.other.declaration.fire
+#              ^ source.fire
+#               ^ source.fire keyword.operator.assignment.fire
+#                ^ source.fire
+#                 ^^ source.fire string.quoted.other.hash.fire punctuation.definition.string.begin.fire
+#                   ^^^^^^^^^^^^^^^^^^^^^^ source.fire string.quoted.other.hash.fire
+#                                         ^^ source.fire string.quoted.other.hash.fire constant.character.escape.fire
+#                                           ^^^^^^^^ source.fire string.quoted.other.hash.fire
+#                                                   ^^ source.fire string.quoted.other.hash.fire punctuation.definition.string.end.fire
+#                                                     ^ source.fire punctuation.terminator.statement.fire
+>    var t: type = int;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^ source.fire variable.other.declaration.fire
+#         ^ source.fire punctuation.separator.type.fire
+#          ^ source.fire
+#           ^^^^ source.fire support.type.primitive.fire
+#               ^ source.fire
+#                ^ source.fire keyword.operator.assignment.fire
+#                 ^ source.fire
+#                  ^^^ source.fire support.type.primitive.fire
+#                     ^ source.fire punctuation.terminator.statement.fire
+>    var types = [uint, byte, f32, f64, bool, string, any, vec, map, thread];
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^ source.fire variable.other.declaration.fire
+#             ^ source.fire
+#              ^ source.fire keyword.operator.assignment.fire
+#               ^ source.fire
+#                ^ source.fire punctuation.section.brackets.fire
+#                 ^^^^ source.fire support.type.primitive.fire
+#                     ^ source.fire punctuation.separator.comma.fire
+#                      ^ source.fire
+#                       ^^^^ source.fire support.type.primitive.fire
+#                           ^ source.fire punctuation.separator.comma.fire
+#                            ^ source.fire
+#                             ^^^ source.fire support.type.primitive.fire
+#                                ^ source.fire punctuation.separator.comma.fire
+#                                 ^ source.fire
+#                                  ^^^ source.fire support.type.primitive.fire
+#                                     ^ source.fire punctuation.separator.comma.fire
+#                                      ^ source.fire
+#                                       ^^^^ source.fire support.type.primitive.fire
+#                                           ^ source.fire punctuation.separator.comma.fire
+#                                            ^ source.fire
+#                                             ^^^^^^ source.fire support.type.primitive.fire
+#                                                   ^ source.fire punctuation.separator.comma.fire
+#                                                    ^ source.fire
+#                                                     ^^^ source.fire support.type.primitive.fire
+#                                                        ^ source.fire punctuation.separator.comma.fire
+#                                                         ^ source.fire
+#                                                          ^^^ source.fire support.type.primitive.fire
+#                                                             ^ source.fire punctuation.separator.comma.fire
+#                                                              ^ source.fire
+#                                                               ^^^ source.fire support.type.primitive.fire
+#                                                                  ^ source.fire punctuation.separator.comma.fire
+#                                                                   ^ source.fire
+#                                                                    ^^^^^^ source.fire support.type.primitive.fire
+#                                                                          ^ source.fire punctuation.section.brackets.fire
+#                                                                           ^ source.fire punctuation.terminator.statement.fire
+>    var kinds: vec[type] = [func, oper, mod];
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^ source.fire variable.other.declaration.fire
+#             ^ source.fire punctuation.separator.type.fire
+#              ^ source.fire
+#               ^^^ source.fire support.type.primitive.fire
+#                  ^ source.fire punctuation.definition.generic.begin.fire
+#                   ^^^^ source.fire support.type.primitive.fire
+#                       ^ source.fire punctuation.definition.generic.end.fire
+#                        ^ source.fire
+#                         ^ source.fire keyword.operator.assignment.fire
+#                          ^ source.fire
+#                           ^ source.fire punctuation.section.brackets.fire
+#                            ^^^^ source.fire support.type.primitive.fire
+#                                ^ source.fire punctuation.separator.comma.fire
+#                                 ^ source.fire
+#                                  ^^^^ source.fire support.type.primitive.fire
+#                                      ^ source.fire punctuation.separator.comma.fire
+#                                       ^ source.fire
+#                                        ^^^ source.fire support.type.primitive.fire
+#                                           ^ source.fire punctuation.section.brackets.fire
+#                                            ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>func operators(a: int, b: int) -> bool {
+#^^^^ source.fire storage.type.function.fire
+#    ^ source.fire
+#     ^^^^^^^^^ source.fire entity.name.function.fire
+#              ^ source.fire punctuation.definition.parameters.begin.fire
+#               ^ source.fire variable.parameter.fire
+#                ^ source.fire punctuation.separator.type.fire
+#                 ^ source.fire
+#                  ^^^ source.fire support.type.primitive.fire
+#                     ^ source.fire punctuation.separator.parameter.fire
+#                      ^ source.fire
+#                       ^ source.fire variable.parameter.fire
+#                        ^ source.fire punctuation.separator.type.fire
+#                         ^ source.fire
+#                          ^^^ source.fire support.type.primitive.fire
+#                             ^ source.fire punctuation.definition.parameters.end.fire
+#                              ^ source.fire
+#                               ^^ source.fire keyword.operator.arrow.fire
+#                                 ^ source.fire
+#                                  ^^^^ source.fire support.type.primitive.fire
+#                                      ^ source.fire
+#                                       ^ source.fire punctuation.section.brackets.fire
+>    var s = "a" .. "b";
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^ source.fire variable.other.declaration.fire
+#         ^ source.fire
+#          ^ source.fire keyword.operator.assignment.fire
+#           ^ source.fire
+#            ^ source.fire string.quoted.double.fire punctuation.definition.string.begin.fire
+#             ^ source.fire string.quoted.double.fire
+#              ^ source.fire string.quoted.double.fire punctuation.definition.string.end.fire
+#               ^ source.fire
+#                ^^ source.fire keyword.operator.concat.fire
+#                  ^ source.fire
+#                   ^ source.fire string.quoted.double.fire punctuation.definition.string.begin.fire
+#                    ^ source.fire string.quoted.double.fire
+#                     ^ source.fire string.quoted.double.fire punctuation.definition.string.end.fire
+#                      ^ source.fire punctuation.terminator.statement.fire
+>    var x = a + b - a * b / 1 % 2 ** 3;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^ source.fire variable.other.declaration.fire
+#         ^ source.fire
+#          ^ source.fire keyword.operator.assignment.fire
+#           ^ source.fire
+#            ^ source.fire variable.other.fire
+#             ^ source.fire
+#              ^ source.fire keyword.operator.arithmetic.fire
+#               ^ source.fire
+#                ^ source.fire variable.other.fire
+#                 ^ source.fire
+#                  ^ source.fire keyword.operator.arithmetic.fire
+#                   ^ source.fire
+#                    ^ source.fire variable.other.fire
+#                     ^ source.fire
+#                      ^ source.fire keyword.operator.arithmetic.fire
+#                       ^ source.fire
+#                        ^ source.fire variable.other.fire
+#                         ^ source.fire
+#                          ^ source.fire keyword.operator.arithmetic.fire
+#                           ^ source.fire
+#                            ^ source.fire constant.numeric.integer.fire
+#                             ^ source.fire
+#                              ^ source.fire keyword.operator.arithmetic.fire
+#                               ^ source.fire
+#                                ^ source.fire constant.numeric.integer.fire
+#                                 ^ source.fire
+#                                  ^^ source.fire keyword.operator.arithmetic.fire
+#                                    ^ source.fire
+#                                     ^ source.fire constant.numeric.integer.fire
+#                                      ^ source.fire punctuation.terminator.statement.fire
+>    x += 1;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^ source.fire
+#      ^^ source.fire keyword.operator.assignment.compound.fire
+#        ^ source.fire
+#         ^ source.fire constant.numeric.integer.fire
+#          ^ source.fire punctuation.terminator.statement.fire
+>    x -= 1;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^ source.fire
+#      ^^ source.fire keyword.operator.assignment.compound.fire
+#        ^ source.fire
+#         ^ source.fire constant.numeric.integer.fire
+#          ^ source.fire punctuation.terminator.statement.fire
+>    x *= 2;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^ source.fire
+#      ^^ source.fire keyword.operator.assignment.compound.fire
+#        ^ source.fire
+#         ^ source.fire constant.numeric.integer.fire
+#          ^ source.fire punctuation.terminator.statement.fire
+>    x /= 2;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^ source.fire
+#      ^^ source.fire keyword.operator.assignment.compound.fire
+#        ^ source.fire
+#         ^ source.fire constant.numeric.integer.fire
+#          ^ source.fire punctuation.terminator.statement.fire
+>    x %= 5;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^ source.fire
+#      ^^ source.fire keyword.operator.assignment.compound.fire
+#        ^ source.fire
+#         ^ source.fire constant.numeric.integer.fire
+#          ^ source.fire punctuation.terminator.statement.fire
+>    x **= 2;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^ source.fire
+#      ^^^ source.fire keyword.operator.assignment.compound.fire
+#         ^ source.fire
+#          ^ source.fire constant.numeric.integer.fire
+#           ^ source.fire punctuation.terminator.statement.fire
+>    x++;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^^ source.fire keyword.operator.increment.fire
+#       ^ source.fire punctuation.terminator.statement.fire
+>    x--;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^^ source.fire keyword.operator.increment.fire
+#       ^ source.fire punctuation.terminator.statement.fire
+>    var ordered = 1 < 2 <= 3 > 0 >= 0;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^^^ source.fire variable.other.declaration.fire
+#               ^ source.fire
+#                ^ source.fire keyword.operator.assignment.fire
+#                 ^ source.fire
+#                  ^ source.fire constant.numeric.integer.fire
+#                   ^ source.fire
+#                    ^ source.fire keyword.operator.comparison.fire
+#                     ^ source.fire
+#                      ^ source.fire constant.numeric.integer.fire
+#                       ^ source.fire
+#                        ^^ source.fire keyword.operator.comparison.fire
+#                          ^ source.fire
+#                           ^ source.fire constant.numeric.integer.fire
+#                            ^ source.fire
+#                             ^ source.fire keyword.operator.comparison.fire
+#                              ^ source.fire
+#                               ^ source.fire constant.numeric.integer.fire
+#                                ^ source.fire
+#                                 ^^ source.fire keyword.operator.comparison.fire
+#                                   ^ source.fire
+#                                    ^ source.fire constant.numeric.integer.fire
+#                                     ^ source.fire punctuation.terminator.statement.fire
+>    var same = a == b | a != b & !false;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^ source.fire variable.other.declaration.fire
+#            ^ source.fire
+#             ^ source.fire keyword.operator.assignment.fire
+#              ^ source.fire
+#               ^ source.fire variable.other.fire
+#                ^ source.fire
+#                 ^^ source.fire keyword.operator.comparison.fire
+#                   ^ source.fire
+#                    ^ source.fire variable.other.fire
+#                     ^ source.fire
+#                      ^ source.fire keyword.operator.logical.fire
+#                       ^ source.fire
+#                        ^ source.fire variable.other.fire
+#                         ^ source.fire
+#                          ^^ source.fire keyword.operator.comparison.fire
+#                            ^ source.fire
+#                             ^ source.fire variable.other.fire
+#                              ^ source.fire
+#                               ^ source.fire keyword.operator.logical.fire
+#                                ^ source.fire
+#                                 ^ source.fire keyword.operator.logical.fire
+#                                  ^^^^^ source.fire constant.language.boolean.fire
+#                                       ^ source.fire punctuation.terminator.statement.fire
+>    var lazy = a < b && b < a || true;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^ source.fire variable.other.declaration.fire
+#            ^ source.fire
+#             ^ source.fire keyword.operator.assignment.fire
+#              ^ source.fire
+#               ^ source.fire variable.other.fire
+#                ^ source.fire
+#                 ^ source.fire keyword.operator.comparison.fire
+#                  ^ source.fire
+#                   ^ source.fire variable.other.fire
+#                    ^ source.fire
+#                     ^^ source.fire keyword.operator.logical.fire
+#                       ^ source.fire
+#                        ^ source.fire variable.other.fire
+#                         ^ source.fire
+#                          ^ source.fire keyword.operator.comparison.fire
+#                           ^ source.fire
+#                            ^ source.fire variable.other.fire
+#                             ^ source.fire
+#                              ^^ source.fire keyword.operator.logical.fire
+#                                ^ source.fire
+#                                 ^^^^ source.fire constant.language.boolean.fire
+#                                     ^ source.fire punctuation.terminator.statement.fire
+>    return ordered == same;
+#^^^^ source.fire
+#    ^^^^^^ source.fire keyword.control.fire
+#          ^ source.fire
+#           ^^^^^^^ source.fire variable.other.fire
+#                  ^ source.fire
+#                   ^^ source.fire keyword.operator.comparison.fire
+#                     ^ source.fire
+#                      ^^^^ source.fire variable.other.fire
+#                          ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>func control(values: vec[int]) -> int {
+#^^^^ source.fire storage.type.function.fire
+#    ^ source.fire
+#     ^^^^^^^ source.fire entity.name.function.fire
+#            ^ source.fire punctuation.definition.parameters.begin.fire
+#             ^^^^^^ source.fire variable.parameter.fire
+#                   ^ source.fire punctuation.separator.type.fire
+#                    ^ source.fire
+#                     ^^^ source.fire support.type.primitive.fire
+#                        ^ source.fire punctuation.definition.generic.begin.fire
+#                         ^^^ source.fire support.type.primitive.fire
+#                            ^ source.fire punctuation.definition.generic.end.fire
+#                             ^ source.fire punctuation.definition.parameters.end.fire
+#                              ^ source.fire
+#                               ^^ source.fire keyword.operator.arrow.fire
+#                                 ^ source.fire
+#                                  ^^^ source.fire support.type.primitive.fire
+#                                     ^ source.fire
+#                                      ^ source.fire punctuation.section.brackets.fire
+>    var total = 0;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^ source.fire variable.other.declaration.fire
+#             ^ source.fire
+#              ^ source.fire keyword.operator.assignment.fire
+#               ^ source.fire
+#                ^ source.fire constant.numeric.integer.fire
+#                 ^ source.fire punctuation.terminator.statement.fire
+>
+>    for (var i = 0; i < LIMIT; i++) {
+#^^^^ source.fire
+#    ^^^ source.fire keyword.control.fire
+#       ^ source.fire
+#        ^ source.fire punctuation.section.brackets.fire
+#         ^^^ source.fire storage.type.fire
+#            ^ source.fire
+#             ^ source.fire variable.other.declaration.fire
+#              ^ source.fire
+#               ^ source.fire keyword.operator.assignment.fire
+#                ^ source.fire
+#                 ^ source.fire constant.numeric.integer.fire
+#                  ^ source.fire punctuation.terminator.statement.fire
+#                   ^ source.fire
+#                    ^ source.fire variable.other.fire
+#                     ^ source.fire
+#                      ^ source.fire keyword.operator.comparison.fire
+#                       ^ source.fire
+#                        ^^^^^ source.fire variable.other.fire
+#                             ^ source.fire punctuation.terminator.statement.fire
+#                              ^ source.fire
+#                               ^ source.fire variable.other.fire
+#                                ^^ source.fire keyword.operator.increment.fire
+#                                  ^ source.fire punctuation.section.brackets.fire
+#                                   ^ source.fire
+#                                    ^ source.fire punctuation.section.brackets.fire
+>        if i == 3 {
+#^^^^^^^^ source.fire
+#        ^^ source.fire keyword.control.fire
+#          ^ source.fire
+#           ^ source.fire variable.other.fire
+#            ^ source.fire
+#             ^^ source.fire keyword.operator.comparison.fire
+#               ^ source.fire
+#                ^ source.fire constant.numeric.integer.fire
+#                 ^ source.fire
+#                  ^ source.fire punctuation.section.brackets.fire
+>            continue;
+#^^^^^^^^^^^^ source.fire
+#            ^^^^^^^^ source.fire keyword.control.fire
+#                    ^ source.fire punctuation.terminator.statement.fire
+>        } else if i > 8 {
+#^^^^^^^^ source.fire
+#        ^ source.fire punctuation.section.brackets.fire
+#         ^ source.fire
+#          ^^^^ source.fire keyword.control.fire
+#              ^ source.fire
+#               ^^ source.fire keyword.control.fire
+#                 ^ source.fire
+#                  ^ source.fire variable.other.fire
+#                   ^ source.fire
+#                    ^ source.fire keyword.operator.comparison.fire
+#                     ^ source.fire
+#                      ^ source.fire constant.numeric.integer.fire
+#                       ^ source.fire
+#                        ^ source.fire punctuation.section.brackets.fire
+>            break;
+#^^^^^^^^^^^^ source.fire
+#            ^^^^^ source.fire keyword.control.fire
+#                 ^ source.fire punctuation.terminator.statement.fire
+>        }
+#^^^^^^^^ source.fire
+#        ^ source.fire punctuation.section.brackets.fire
+>        total += i;
+#^^^^^^^^ source.fire
+#        ^^^^^ source.fire variable.other.fire
+#             ^ source.fire
+#              ^^ source.fire keyword.operator.assignment.compound.fire
+#                ^ source.fire
+#                 ^ source.fire variable.other.fire
+#                  ^ source.fire punctuation.terminator.statement.fire
+>    }
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+>
+>    while total > 100 {
+#^^^^ source.fire
+#    ^^^^^ source.fire keyword.control.fire
+#         ^ source.fire
+#          ^^^^^ source.fire variable.other.fire
+#               ^ source.fire
+#                ^ source.fire keyword.operator.comparison.fire
+#                 ^ source.fire
+#                  ^^^ source.fire constant.numeric.integer.fire
+#                     ^ source.fire
+#                      ^ source.fire punctuation.section.brackets.fire
+>        total -= 10;
+#^^^^^^^^ source.fire
+#        ^^^^^ source.fire variable.other.fire
+#             ^ source.fire
+#              ^^ source.fire keyword.operator.assignment.compound.fire
+#                ^ source.fire
+#                 ^^ source.fire constant.numeric.integer.fire
+#                   ^ source.fire punctuation.terminator.statement.fire
+>    }
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+>
+>    loop {
+#^^^^ source.fire
+#    ^^^^ source.fire keyword.control.fire
+#        ^ source.fire
+#         ^ source.fire punctuation.section.brackets.fire
+>        break;
+#^^^^^^^^ source.fire
+#        ^^^^^ source.fire keyword.control.fire
+#             ^ source.fire punctuation.terminator.statement.fire
+>    }
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+>
+>    for each v in values {
+#^^^^ source.fire
+#    ^^^ source.fire keyword.control.loop.fire
+#       ^ source.fire
+#        ^^^^ source.fire keyword.control.loop.each.fire
+#            ^ source.fire
+#             ^ source.fire variable.other.declaration.fire
+#              ^ source.fire
+#               ^^ source.fire keyword.control.loop.in.fire
+#                 ^ source.fire
+#                  ^^^^^^ source.fire variable.other.fire
+#                        ^ source.fire
+#                         ^ source.fire punctuation.section.brackets.fire
+>        total += v;
+#^^^^^^^^ source.fire
+#        ^^^^^ source.fire variable.other.fire
+#             ^ source.fire
+#              ^^ source.fire keyword.operator.assignment.compound.fire
+#                ^ source.fire
+#                 ^ source.fire variable.other.fire
+#                  ^ source.fire punctuation.terminator.statement.fire
+>    }
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+>
+>    for each i, v in values {
+#^^^^ source.fire
+#    ^^^ source.fire keyword.control.loop.fire
+#       ^ source.fire
+#        ^^^^ source.fire keyword.control.loop.each.fire
+#            ^ source.fire
+#             ^ source.fire variable.other.declaration.fire
+#              ^ source.fire punctuation.separator.comma.fire
+#               ^ source.fire
+#                ^ source.fire variable.other.declaration.fire
+#                 ^ source.fire
+#                  ^^ source.fire keyword.control.loop.in.fire
+#                    ^ source.fire
+#                     ^^^^^^ source.fire variable.other.fire
+#                           ^ source.fire
+#                            ^ source.fire punctuation.section.brackets.fire
+>        total += i * v;
+#^^^^^^^^ source.fire
+#        ^^^^^ source.fire variable.other.fire
+#             ^ source.fire
+#              ^^ source.fire keyword.operator.assignment.compound.fire
+#                ^ source.fire
+#                 ^ source.fire variable.other.fire
+#                  ^ source.fire
+#                   ^ source.fire keyword.operator.arithmetic.fire
+#                    ^ source.fire
+#                     ^ source.fire variable.other.fire
+#                      ^ source.fire punctuation.terminator.statement.fire
+>    }
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+>
+>    match total {
+#^^^^ source.fire
+#    ^^^^^ source.fire keyword.control.fire
+#         ^ source.fire
+#          ^^^^^ source.fire variable.other.fire
+#               ^ source.fire
+#                ^ source.fire punctuation.section.brackets.fire
+>        0 { return 0; }
+#^^^^^^^^ source.fire
+#        ^ source.fire constant.numeric.integer.fire
+#         ^ source.fire
+#          ^ source.fire punctuation.section.brackets.fire
+#           ^ source.fire
+#            ^^^^^^ source.fire keyword.control.fire
+#                  ^ source.fire
+#                   ^ source.fire constant.numeric.integer.fire
+#                    ^ source.fire punctuation.terminator.statement.fire
+#                     ^ source.fire
+#                      ^ source.fire punctuation.section.brackets.fire
+>        nil { return -1; }
+#^^^^^^^^ source.fire
+#        ^^^ source.fire constant.language.nil.fire
+#           ^ source.fire
+#            ^ source.fire punctuation.section.brackets.fire
+#             ^ source.fire
+#              ^^^^^^ source.fire keyword.control.fire
+#                    ^ source.fire
+#                     ^ source.fire keyword.operator.arithmetic.fire
+#                      ^ source.fire constant.numeric.integer.fire
+#                       ^ source.fire punctuation.terminator.statement.fire
+#                        ^ source.fire
+#                         ^ source.fire punctuation.section.brackets.fire
+>        else { total = total; }
+#^^^^^^^^ source.fire
+#        ^^^^ source.fire keyword.control.fire
+#            ^ source.fire
+#             ^ source.fire punctuation.section.brackets.fire
+#              ^ source.fire
+#               ^^^^^ source.fire variable.other.fire
+#                    ^ source.fire
+#                     ^ source.fire keyword.operator.assignment.fire
+#                      ^ source.fire
+#                       ^^^^^ source.fire variable.other.fire
+#                            ^ source.fire punctuation.terminator.statement.fire
+#                             ^ source.fire
+#                              ^ source.fire punctuation.section.brackets.fire
+>    }
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+>
+>    var safe = try numbers() else [];
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^ source.fire variable.other.declaration.fire
+#            ^ source.fire
+#             ^ source.fire keyword.operator.assignment.fire
+#              ^ source.fire
+#               ^^^ source.fire keyword.control.fire
+#                  ^ source.fire
+#                   ^^^^^^^ source.fire entity.name.function.call.fire
+#                          ^ source.fire punctuation.section.brackets.fire
+#                           ^ source.fire punctuation.section.brackets.fire
+#                            ^ source.fire
+#                             ^^^^ source.fire keyword.control.fire
+#                                 ^ source.fire
+#                                  ^ source.fire punctuation.section.brackets.fire
+#                                   ^ source.fire punctuation.section.brackets.fire
+#                                    ^ source.fire punctuation.terminator.statement.fire
+>    var table = {"k" = 1, 2 = values};
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^ source.fire variable.other.declaration.fire
+#             ^ source.fire
+#              ^ source.fire keyword.operator.assignment.fire
+#               ^ source.fire
+#                ^ source.fire punctuation.section.brackets.fire
+#                 ^ source.fire string.quoted.double.fire punctuation.definition.string.begin.fire
+#                  ^ source.fire string.quoted.double.fire
+#                   ^ source.fire string.quoted.double.fire punctuation.definition.string.end.fire
+#                    ^ source.fire
+#                     ^ source.fire keyword.operator.assignment.fire
+#                      ^ source.fire
+#                       ^ source.fire constant.numeric.integer.fire
+#                        ^ source.fire punctuation.separator.comma.fire
+#                         ^ source.fire
+#                          ^ source.fire constant.numeric.integer.fire
+#                           ^ source.fire
+#                            ^ source.fire keyword.operator.assignment.fire
+#                             ^ source.fire
+#                              ^^^^^^ source.fire variable.other.fire
+#                                    ^ source.fire punctuation.section.brackets.fire
+#                                     ^ source.fire punctuation.terminator.statement.fire
+>    var maybe = try table.len() == 0;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^ source.fire variable.other.declaration.fire
+#             ^ source.fire
+#              ^ source.fire keyword.operator.assignment.fire
+#               ^ source.fire
+#                ^^^ source.fire keyword.control.fire
+#                   ^ source.fire
+#                    ^^^^^ source.fire variable.other.fire
+#                         ^ source.fire punctuation.accessor.fire
+#                          ^^^ source.fire entity.name.function.call.fire
+#                             ^ source.fire punctuation.section.brackets.fire
+#                              ^ source.fire punctuation.section.brackets.fire
+#                               ^ source.fire
+#                                ^^ source.fire keyword.operator.comparison.fire
+#                                  ^ source.fire
+#                                   ^ source.fire constant.numeric.integer.fire
+#                                    ^ source.fire punctuation.terminator.statement.fire
+>    var combined = try 1 plus 2 else 0;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^^^^ source.fire variable.other.declaration.fire
+#                ^ source.fire
+#                 ^ source.fire keyword.operator.assignment.fire
+#                  ^ source.fire
+#                   ^^^ source.fire keyword.control.fire
+#                      ^ source.fire
+#                       ^ source.fire constant.numeric.integer.fire
+#                        ^ source.fire
+#                         ^^^^ source.fire variable.other.fire
+#                             ^ source.fire
+#                              ^ source.fire constant.numeric.integer.fire
+#                               ^ source.fire
+#                                ^^^^ source.fire keyword.control.fire
+#                                    ^ source.fire
+#                                     ^ source.fire constant.numeric.integer.fire
+#                                      ^ source.fire punctuation.terminator.statement.fire
+>    return total;
+#^^^^ source.fire
+#    ^^^^^^ source.fire keyword.control.fire
+#          ^ source.fire
+#           ^^^^^ source.fire variable.other.fire
+#                ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>func objects() -> int {
+#^^^^ source.fire storage.type.function.fire
+#    ^ source.fire
+#     ^^^^^^^ source.fire entity.name.function.fire
+#            ^ source.fire punctuation.definition.parameters.begin.fire
+#             ^ source.fire punctuation.definition.parameters.end.fire
+#              ^ source.fire
+#               ^^ source.fire keyword.operator.arrow.fire
+#                 ^ source.fire
+#                  ^^^ source.fire support.type.primitive.fire
+#                     ^ source.fire
+#                      ^ source.fire punctuation.section.brackets.fire
+>    var p = geo:Point:{x = 3, y = 4};
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^ source.fire variable.other.declaration.fire
+#         ^ source.fire
+#          ^ source.fire keyword.operator.assignment.fire
+#           ^ source.fire
+#            ^^^ source.fire entity.name.namespace.fire
+#               ^ source.fire punctuation.accessor.module.fire
+#                ^^^^^ source.fire entity.name.type.fire
+#                     ^ source.fire punctuation.accessor.module.fire
+#                      ^ source.fire punctuation.section.brackets.fire
+#                       ^ source.fire variable.other.fire
+#                        ^ source.fire
+#                         ^ source.fire keyword.operator.assignment.fire
+#                          ^ source.fire
+#                           ^ source.fire constant.numeric.integer.fire
+#                            ^ source.fire punctuation.separator.comma.fire
+#                             ^ source.fire
+#                              ^ source.fire variable.other.fire
+#                               ^ source.fire
+#                                ^ source.fire keyword.operator.assignment.fire
+#                                 ^ source.fire
+#                                  ^ source.fire constant.numeric.integer.fire
+#                                   ^ source.fire punctuation.section.brackets.fire
+#                                    ^ source.fire punctuation.terminator.statement.fire
+>    var n = Named:{x = 1, name = "n"};
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^ source.fire variable.other.declaration.fire
+#         ^ source.fire
+#          ^ source.fire keyword.operator.assignment.fire
+#           ^ source.fire
+#            ^^^^^ source.fire entity.name.type.fire
+#                 ^ source.fire punctuation.accessor.module.fire
+#                  ^ source.fire punctuation.section.brackets.fire
+#                   ^ source.fire variable.other.fire
+#                    ^ source.fire
+#                     ^ source.fire keyword.operator.assignment.fire
+#                      ^ source.fire
+#                       ^ source.fire constant.numeric.integer.fire
+#                        ^ source.fire punctuation.separator.comma.fire
+#                         ^ source.fire
+#                          ^^^^ source.fire variable.other.fire
+#                              ^ source.fire
+#                               ^ source.fire keyword.operator.assignment.fire
+#                                ^ source.fire
+#                                 ^ source.fire string.quoted.double.fire punctuation.definition.string.begin.fire
+#                                  ^ source.fire string.quoted.double.fire
+#                                   ^ source.fire string.quoted.double.fire punctuation.definition.string.end.fire
+#                                    ^ source.fire punctuation.section.brackets.fire
+#                                     ^ source.fire punctuation.terminator.statement.fire
+>    var near = p.length();
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^ source.fire variable.other.declaration.fire
+#            ^ source.fire
+#             ^ source.fire keyword.operator.assignment.fire
+#              ^ source.fire
+#               ^ source.fire variable.other.fire
+#                ^ source.fire punctuation.accessor.fire
+#                 ^^^^^^ source.fire entity.name.function.call.fire
+#                       ^ source.fire punctuation.section.brackets.fire
+#                        ^ source.fire punctuation.section.brackets.fire
+#                         ^ source.fire punctuation.terminator.statement.fire
+>    var first = geo:origin_x;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^ source.fire variable.other.declaration.fire
+#             ^ source.fire
+#              ^ source.fire keyword.operator.assignment.fire
+#               ^ source.fire
+#                ^^^ source.fire entity.name.namespace.fire
+#                   ^ source.fire punctuation.accessor.module.fire
+#                    ^^^^^^^^ source.fire variable.other.fire
+#                            ^ source.fire punctuation.terminator.statement.fire
+>    var made = geo:make();
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^ source.fire variable.other.declaration.fire
+#            ^ source.fire
+#             ^ source.fire keyword.operator.assignment.fire
+#              ^ source.fire
+#               ^^^ source.fire entity.name.namespace.fire
+#                  ^ source.fire punctuation.accessor.module.fire
+#                   ^^^^ source.fire entity.name.function.call.fire
+#                       ^ source.fire punctuation.section.brackets.fire
+#                        ^ source.fire punctuation.section.brackets.fire
+#                         ^ source.fire punctuation.terminator.statement.fire
+>    var depth = settings:depth;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^ source.fire variable.other.declaration.fire
+#             ^ source.fire
+#              ^ source.fire keyword.operator.assignment.fire
+#               ^ source.fire
+#                ^^^^^^^^ source.fire entity.name.namespace.fire
+#                        ^ source.fire punctuation.accessor.module.fire
+#                         ^^^^^ source.fire variable.other.fire
+#                              ^ source.fire punctuation.terminator.statement.fire
+>    var Shape = type: geo:Point { var side: int = 1; };
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^ source.fire variable.other.declaration.fire
+#             ^ source.fire
+#              ^ source.fire keyword.operator.assignment.fire
+#               ^ source.fire
+#                ^^^^ source.fire storage.type.type.fire
+#                    ^ source.fire punctuation.separator.inheritance.fire
+#                     ^ source.fire
+#                      ^^^ source.fire entity.name.namespace.fire
+#                         ^ source.fire punctuation.accessor.module.fire
+#                          ^^^^^ source.fire entity.name.type.fire
+#                               ^ source.fire
+#                                ^ source.fire punctuation.section.brackets.fire
+#                                 ^ source.fire
+#                                  ^^^ source.fire storage.type.fire
+#                                     ^ source.fire
+#                                      ^^^^ source.fire variable.other.declaration.fire
+#                                          ^ source.fire punctuation.separator.type.fire
+#                                           ^ source.fire
+#                                            ^^^ source.fire support.type.primitive.fire
+#                                               ^ source.fire
+#                                                ^ source.fire keyword.operator.assignment.fire
+#                                                 ^ source.fire
+#                                                  ^ source.fire constant.numeric.integer.fire
+#                                                   ^ source.fire punctuation.terminator.statement.fire
+#                                                    ^ source.fire
+#                                                     ^ source.fire punctuation.section.brackets.fire
+#                                                      ^ source.fire punctuation.terminator.statement.fire
+>    var Plain = type { var side; };
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^ source.fire variable.other.declaration.fire
+#             ^ source.fire
+#              ^ source.fire keyword.operator.assignment.fire
+#               ^ source.fire
+#                ^^^^ source.fire storage.type.fire
+#                    ^ source.fire
+#                     ^ source.fire punctuation.section.brackets.fire
+#                      ^ source.fire
+#                       ^^^ source.fire storage.type.fire
+#                          ^ source.fire
+#                           ^^^^ source.fire variable.other.declaration.fire
+#                               ^ source.fire punctuation.terminator.statement.fire
+#                                ^ source.fire
+#                                 ^ source.fire punctuation.section.brackets.fire
+#                                  ^ source.fire punctuation.terminator.statement.fire
+>    var bag = mod { var n = 1; };
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^ source.fire variable.other.declaration.fire
+#           ^ source.fire
+#            ^ source.fire keyword.operator.assignment.fire
+#             ^ source.fire
+#              ^^^ source.fire storage.type.fire
+#                 ^ source.fire
+#                  ^ source.fire punctuation.section.brackets.fire
+#                   ^ source.fire
+#                    ^^^ source.fire storage.type.fire
+#                       ^ source.fire
+#                        ^ source.fire variable.other.declaration.fire
+#                         ^ source.fire
+#                          ^ source.fire keyword.operator.assignment.fire
+#                           ^ source.fire
+#                            ^ source.fire constant.numeric.integer.fire
+#                             ^ source.fire punctuation.terminator.statement.fire
+#                              ^ source.fire
+#                               ^ source.fire punctuation.section.brackets.fire
+#                                ^ source.fire punctuation.terminator.statement.fire
+>    var is_type = Shape as type;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^^^ source.fire variable.other.declaration.fire
+#               ^ source.fire
+#                ^ source.fire keyword.operator.assignment.fire
+#                 ^ source.fire
+#                  ^^^^^ source.fire variable.other.fire
+#                       ^ source.fire
+#                        ^^ source.fire keyword.operator.as.fire
+#                          ^ source.fire
+#                           ^^^^ source.fire support.type.primitive.fire
+#                               ^ source.fire punctuation.terminator.statement.fire
+>    p.x = n.y;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^ source.fire punctuation.accessor.fire
+#      ^ source.fire variable.other.property.fire
+#       ^ source.fire
+#        ^ source.fire keyword.operator.assignment.fire
+#         ^ source.fire
+#          ^ source.fire variable.other.fire
+#           ^ source.fire punctuation.accessor.fire
+#            ^ source.fire variable.other.property.fire
+#             ^ source.fire punctuation.terminator.statement.fire
+>
+>    var each = 1;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^ source.fire variable.other.declaration.fire
+#            ^ source.fire
+#             ^ source.fire keyword.operator.assignment.fire
+#              ^ source.fire
+#               ^ source.fire constant.numeric.integer.fire
+#                ^ source.fire punctuation.terminator.statement.fire
+>    var in = 2;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^ source.fire variable.other.declaration.fire
+#          ^ source.fire
+#           ^ source.fire keyword.operator.assignment.fire
+#            ^ source.fire
+#             ^ source.fire constant.numeric.integer.fire
+#              ^ source.fire punctuation.terminator.statement.fire
+>    var anon = func(v) -> int { return v * 2; };
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^ source.fire variable.other.declaration.fire
+#            ^ source.fire
+#             ^ source.fire keyword.operator.assignment.fire
+#              ^ source.fire
+#               ^^^^ source.fire storage.type.function.fire
+#                   ^ source.fire punctuation.definition.parameters.begin.fire
+#                    ^ source.fire variable.parameter.fire
+#                     ^ source.fire punctuation.definition.parameters.end.fire
+#                      ^ source.fire
+#                       ^^ source.fire keyword.operator.arrow.fire
+#                         ^ source.fire
+#                          ^^^ source.fire support.type.primitive.fire
+#                             ^ source.fire
+#                              ^ source.fire punctuation.section.brackets.fire
+#                               ^ source.fire
+#                                ^^^^^^ source.fire keyword.control.fire
+#                                      ^ source.fire
+#                                       ^ source.fire variable.other.fire
+#                                        ^ source.fire
+#                                         ^ source.fire keyword.operator.arithmetic.fire
+#                                          ^ source.fire
+#                                           ^ source.fire constant.numeric.integer.fire
+#                                            ^ source.fire punctuation.terminator.statement.fire
+#                                             ^ source.fire
+#                                              ^ source.fire punctuation.section.brackets.fire
+#                                               ^ source.fire punctuation.terminator.statement.fire
+>    var op = oper(l, r) { return l; };
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^ source.fire variable.other.declaration.fire
+#          ^ source.fire
+#           ^ source.fire keyword.operator.assignment.fire
+#            ^ source.fire
+#             ^^^^ source.fire storage.type.function.fire
+#                 ^ source.fire punctuation.definition.parameters.begin.fire
+#                  ^ source.fire variable.parameter.fire
+#                   ^ source.fire punctuation.separator.parameter.fire
+#                    ^ source.fire
+#                     ^ source.fire variable.parameter.fire
+#                      ^ source.fire punctuation.definition.parameters.end.fire
+#                       ^ source.fire
+#                        ^ source.fire punctuation.section.brackets.fire
+#                         ^ source.fire
+#                          ^^^^^^ source.fire keyword.control.fire
+#                                ^ source.fire
+#                                 ^ source.fire variable.other.fire
+#                                  ^ source.fire punctuation.terminator.statement.fire
+#                                   ^ source.fire
+#                                    ^ source.fire punctuation.section.brackets.fire
+#                                     ^ source.fire punctuation.terminator.statement.fire
+>
+>    p as point;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^ source.fire
+#      ^^ source.fire keyword.operator.as.fire
+#        ^ source.fire
+#         ^^^^^ source.fire variable.other.declaration.fire
+#              ^ source.fire punctuation.terminator.statement.fire
+>    p as const frozen;
+#^^^^ source.fire
+#    ^ source.fire variable.other.fire
+#     ^ source.fire
+#      ^^ source.fire keyword.operator.as.fire
+#        ^ source.fire
+#         ^^^^^ source.fire storage.modifier.fire
+#              ^ source.fire
+#               ^^^^^^ source.fire variable.other.declaration.fire
+#                     ^ source.fire punctuation.terminator.statement.fire
+>    [1, 2] as pair, second: int;
+#^^^^ source.fire
+#    ^ source.fire punctuation.section.brackets.fire
+#     ^ source.fire constant.numeric.integer.fire
+#      ^ source.fire punctuation.separator.comma.fire
+#       ^ source.fire
+#        ^ source.fire constant.numeric.integer.fire
+#         ^ source.fire punctuation.section.brackets.fire
+#          ^ source.fire
+#           ^^ source.fire keyword.operator.as.fire
+#             ^ source.fire
+#              ^^^^ source.fire variable.other.declaration.fire
+#                  ^ source.fire punctuation.separator.comma.fire
+#                   ^ source.fire
+#                    ^^^^^^ source.fire variable.other.declaration.fire
+#                          ^ source.fire punctuation.separator.type.fire
+#                           ^ source.fire
+#                            ^^^ source.fire support.type.primitive.fire
+#                               ^ source.fire punctuation.terminator.statement.fire
+>    var converted = 1 as f64;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^^^^^ source.fire variable.other.declaration.fire
+#                 ^ source.fire
+#                  ^ source.fire keyword.operator.assignment.fire
+#                   ^ source.fire
+#                    ^ source.fire constant.numeric.integer.fire
+#                     ^ source.fire
+#                      ^^ source.fire keyword.operator.as.fire
+#                        ^ source.fire
+#                         ^^^ source.fire support.type.primitive.fire
+#                            ^ source.fire punctuation.terminator.statement.fire
+>    var checked = values() as vec;
+#^^^^ source.fire
+#    ^^^ source.fire storage.type.fire
+#       ^ source.fire
+#        ^^^^^^^ source.fire variable.other.declaration.fire
+#               ^ source.fire
+#                ^ source.fire keyword.operator.assignment.fire
+#                 ^ source.fire
+#                  ^^^^^^ source.fire entity.name.function.call.fire
+#                        ^ source.fire punctuation.section.brackets.fire
+#                         ^ source.fire punctuation.section.brackets.fire
+#                          ^ source.fire
+#                           ^^ source.fire keyword.operator.as.fire
+#                             ^ source.fire
+#                              ^^^ source.fire support.type.primitive.fire
+#                                 ^ source.fire punctuation.terminator.statement.fire
+>    return anon(each + in) + counter;
+#^^^^ source.fire
+#    ^^^^^^ source.fire keyword.control.fire
+#          ^ source.fire
+#           ^^^^ source.fire entity.name.function.call.fire
+#               ^ source.fire punctuation.section.brackets.fire
+#                ^^^^ source.fire variable.other.fire
+#                    ^ source.fire
+#                     ^ source.fire keyword.operator.arithmetic.fire
+#                      ^ source.fire
+#                       ^^ source.fire variable.other.fire
+#                         ^ source.fire punctuation.section.brackets.fire
+#                          ^ source.fire
+#                           ^ source.fire keyword.operator.arithmetic.fire
+#                            ^ source.fire
+#                             ^^^^^^^ source.fire variable.other.fire
+#                                    ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>func values() {
+#^^^^ source.fire storage.type.function.fire
+#    ^ source.fire
+#     ^^^^^^ source.fire entity.name.function.fire
+#           ^ source.fire punctuation.definition.parameters.begin.fire
+#            ^ source.fire punctuation.definition.parameters.end.fire
+#             ^ source.fire
+#              ^ source.fire punctuation.section.brackets.fire
+>    return [];
+#^^^^ source.fire
+#    ^^^^^^ source.fire keyword.control.fire
+#          ^ source.fire
+#           ^ source.fire punctuation.section.brackets.fire
+#            ^ source.fire punctuation.section.brackets.fire
+#             ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>
+>func main() {
+#^^^^ source.fire storage.type.function.fire
+#    ^ source.fire
+#     ^^^^ source.fire entity.name.function.fire
+#         ^ source.fire punctuation.definition.parameters.begin.fire
+#          ^ source.fire punctuation.definition.parameters.end.fire
+#           ^ source.fire
+#            ^ source.fire punctuation.section.brackets.fire
+>    return control([1, 2, 3]);
+#^^^^ source.fire
+#    ^^^^^^ source.fire keyword.control.fire
+#          ^ source.fire
+#           ^^^^^^^ source.fire entity.name.function.call.fire
+#                  ^ source.fire punctuation.section.brackets.fire
+#                   ^ source.fire punctuation.section.brackets.fire
+#                    ^ source.fire constant.numeric.integer.fire
+#                     ^ source.fire punctuation.separator.comma.fire
+#                      ^ source.fire
+#                       ^ source.fire constant.numeric.integer.fire
+#                        ^ source.fire punctuation.separator.comma.fire
+#                         ^ source.fire
+#                          ^ source.fire constant.numeric.integer.fire
+#                           ^ source.fire punctuation.section.brackets.fire
+#                            ^ source.fire punctuation.section.brackets.fire
+#                             ^ source.fire punctuation.terminator.statement.fire
+>}
+#^ source.fire punctuation.section.brackets.fire
+>

@@ -1,0 +1,157 @@
+// Fire sample: every construct of the core language, no ecosystem names.
+/* Block comments
+   span lines. */
+
+const LIMIT: int = 10;
+var counter = 0;
+var label: string|nil = nil;
+
+const mod settings {
+    const depth = 3;
+}
+
+mod geo {
+    const origin_x = 0;
+
+    func make() -> Point {
+        return geo:Point:{x = 1};
+    }
+
+    type Point {
+        var x: int = 0;
+        var y: int = 0;
+        const dims = 2;
+
+        func length(self) -> f32 {
+            return ((self.x * self.x + self.y * self.y) as f32) ** 0.5;
+        }
+    }
+}
+
+type Named: geo:Point {
+    var name: string = "";
+}
+
+oper plus(a: int, b: int) -> int {
+    return a + b;
+}
+
+func numbers() -> vec[int|string] {
+    return [1, 1i, 10u as int, 1_000, "a"];
+}
+
+func sizes(m: map[string -> vec[int]], rest...) -> map[string -> int] {
+    var out: map[string -> int] = {};
+    for each key: string, list: vec[int] in m {
+        out[key] = list.len();
+    }
+    return out;
+}
+
+func literals() {
+    var b = 255b;
+    var f = 1.5;
+    var g = 2.5f64;
+    var h = 3.0f32;
+    var dotted = 1_._0;
+    var yes = true;
+    var no = false;
+    var nothing = nil;
+    var text = "tab\t quote\" newline\n byte\x41 backslash\\";
+    var hashed = #"may hold "quotes" and \n escapes"#;
+    var t: type = int;
+    var types = [uint, byte, f32, f64, bool, string, any, vec, map, thread];
+    var kinds: vec[type] = [func, oper, mod];
+}
+
+func operators(a: int, b: int) -> bool {
+    var s = "a" .. "b";
+    var x = a + b - a * b / 1 % 2 ** 3;
+    x += 1;
+    x -= 1;
+    x *= 2;
+    x /= 2;
+    x %= 5;
+    x **= 2;
+    x++;
+    x--;
+    var ordered = 1 < 2 <= 3 > 0 >= 0;
+    var same = a == b | a != b & !false;
+    var lazy = a < b && b < a || true;
+    return ordered == same;
+}
+
+func control(values: vec[int]) -> int {
+    var total = 0;
+
+    for (var i = 0; i < LIMIT; i++) {
+        if i == 3 {
+            continue;
+        } else if i > 8 {
+            break;
+        }
+        total += i;
+    }
+
+    while total > 100 {
+        total -= 10;
+    }
+
+    loop {
+        break;
+    }
+
+    for each v in values {
+        total += v;
+    }
+
+    for each i, v in values {
+        total += i * v;
+    }
+
+    match total {
+        0 { return 0; }
+        nil { return -1; }
+        else { total = total; }
+    }
+
+    var safe = try numbers() else [];
+    var table = {"k" = 1, 2 = values};
+    var maybe = try table.len() == 0;
+    var combined = try 1 plus 2 else 0;
+    return total;
+}
+
+func objects() -> int {
+    var p = geo:Point:{x = 3, y = 4};
+    var n = Named:{x = 1, name = "n"};
+    var near = p.length();
+    var first = geo:origin_x;
+    var made = geo:make();
+    var depth = settings:depth;
+    var Shape = type: geo:Point { var side: int = 1; };
+    var Plain = type { var side; };
+    var bag = mod { var n = 1; };
+    var is_type = Shape as type;
+    p.x = n.y;
+
+    var each = 1;
+    var in = 2;
+    var anon = func(v) -> int { return v * 2; };
+    var op = oper(l, r) { return l; };
+
+    p as point;
+    p as const frozen;
+    [1, 2] as pair, second: int;
+    var converted = 1 as f64;
+    var checked = values() as vec;
+    return anon(each + in) + counter;
+}
+
+func values() {
+    return [];
+}
+
+func main() {
+    return control([1, 2, 3]);
+}

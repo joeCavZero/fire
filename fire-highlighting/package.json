@@ -1,0 +1,45 @@
+{
+  "name": "fire-highlighting",
+  "displayName": "Fire Highlighting",
+  "description": "Syntax highlighting for the Fire language (core language only).",
+  "version": "0.1.0",
+  "publisher": "fire-lang",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": {
+    "vscode": "^1.60.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "fire",
+        "aliases": [
+          "Fire",
+          "fire"
+        ],
+        "extensions": [
+          ".fire",
+          ".fir"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "fire",
+        "scopeName": "source.fire",
+        "path": "./syntaxes/fire.tmLanguage.json"
+      }
+    ]
+  },
+  "scripts": {
+    "test": "vscode-tmgrammar-snap \"examples/**/*.fire\"",
+    "test:update": "vscode-tmgrammar-snap --updateSnapshot \"examples/**/*.fire\""
+  },
+  "devDependencies": {
+    "vscode-tmgrammar-test": "^0.1.3"
+  }
+}

@@ -1,0 +1,701 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Fire",
+  "scopeName": "source.fire",
+  "fileTypes": [
+    "fire",
+    "fir"
+  ],
+  "patterns": [
+    {
+      "include": "#statements"
+    }
+  ],
+  "repository": {
+    "statements": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "include": "#for-each"
+        },
+        {
+          "include": "#function-signature"
+        },
+        {
+          "include": "#type-declaration"
+        },
+        {
+          "include": "#module-declaration"
+        },
+        {
+          "include": "#variable-declaration"
+        },
+        {
+          "include": "#as-declaration"
+        },
+        {
+          "include": "#constants"
+        },
+        {
+          "include": "#keyword-type-values"
+        },
+        {
+          "include": "#keywords"
+        },
+        {
+          "include": "#construction"
+        },
+        {
+          "include": "#module-access"
+        },
+        {
+          "include": "#member-access"
+        },
+        {
+          "include": "#function-call"
+        },
+        {
+          "include": "#primitive-types"
+        },
+        {
+          "include": "#operators"
+        },
+        {
+          "include": "#punctuation"
+        },
+        {
+          "include": "#invalid"
+        },
+        {
+          "include": "#identifiers"
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.fire",
+          "begin": "/\\*",
+          "end": "\\*/",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.begin.fire"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.end.fire"
+            }
+          }
+        },
+        {
+          "name": "comment.line.double-slash.fire",
+          "begin": "//",
+          "end": "$",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.fire"
+            }
+          }
+        }
+      ]
+    },
+    "string-escapes": {
+      "patterns": [
+        {
+          "name": "constant.character.escape.fire",
+          "match": "\\\\(?:[ntr0\\\\\\\"']|x[0-9A-Fa-f]{2})"
+        },
+        {
+          "name": "constant.character.escape.other.fire",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.other.hash.fire",
+          "begin": "#\"",
+          "end": "\"#",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.fire"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.fire"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#string-escapes"
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.fire",
+          "begin": "\"",
+          "end": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.fire"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.fire"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#string-escapes"
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "comment": "2.5f64, 1.0f32, 1_._0__f32: the f32 / f64 suffix needs a '.' (3f32 is rejected)",
+          "match": "(?<![_\\p{L}\\p{N}])([0-9][0-9_]*\\.(?!\\.)[0-9_]*)(f32|f64)(?![_\\p{L}\\p{N}])",
+          "captures": {
+            "0": {
+              "name": "constant.numeric.float.fire"
+            },
+            "2": {
+              "name": "storage.type.numeric.fire"
+            }
+          }
+        },
+        {
+          "comment": "1.5, 1., 1_._0: a '.' not followed by another '.' makes an f32",
+          "match": "(?<![_\\p{L}\\p{N}])[0-9][0-9_]*\\.(?!\\.)[0-9_]*(?![_\\p{L}\\p{N}])",
+          "name": "constant.numeric.float.fire"
+        },
+        {
+          "comment": "1, 1i, 10u, 255b, 1_000",
+          "match": "(?<![_\\p{L}\\p{N}])([0-9][0-9_]*)([iub])?(?![_\\p{L}\\p{N}])",
+          "captures": {
+            "0": {
+              "name": "constant.numeric.integer.fire"
+            },
+            "2": {
+              "name": "storage.type.numeric.fire"
+            }
+          }
+        },
+        {
+          "comment": "the lexer reads letters after digits into the literal and rejects unknown suffixes",
+          "match": "(?<![_\\p{L}\\p{N}])[0-9][0-9_]*(?:\\.(?!\\.)[0-9_]*)?[A-Za-z0-9_]+",
+          "name": "invalid.illegal.numeric.fire"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "match": "(?<![_\\p{L}\\p{N}])(?:true|false)(?![_\\p{L}\\p{N}])",
+          "name": "constant.language.boolean.fire"
+        },
+        {
+          "match": "(?<![_\\p{L}\\p{N}])(?:nil)(?![_\\p{L}\\p{N}])",
+          "name": "constant.language.nil.fire"
+        }
+      ]
+    },
+    "keyword-type-values": {
+      "comment": "func, oper, mod and type used as type values ([func, mod], x as type): not followed by a name, '(', '{' or ':', which would start a declaration or a literal",
+      "match": "(?<![_\\p{L}\\p{N}])(?:func|oper|mod|type)(?![_\\p{L}\\p{N}])(?!\\s*[({:_\\p{L}])",
+      "name": "support.type.primitive.fire"
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "(?<![_\\p{L}\\p{N}])(?:if|else|while|for|loop|break|continue|return|match|try)(?![_\\p{L}\\p{N}])",
+          "name": "keyword.control.fire"
+        },
+        {
+          "match": "(?<![_\\p{L}\\p{N}])(?:as)(?![_\\p{L}\\p{N}])",
+          "name": "keyword.operator.as.fire"
+        },
+        {
+          "match": "(?<![_\\p{L}\\p{N}])(?:var|func|oper|mod|type)(?![_\\p{L}\\p{N}])",
+          "name": "storage.type.fire"
+        },
+        {
+          "match": "(?<![_\\p{L}\\p{N}])(?:const)(?![_\\p{L}\\p{N}])",
+          "name": "storage.modifier.fire"
+        }
+      ]
+    },
+    "primitive-types": {
+      "patterns": [
+        {
+          "match": "(?<![_\\p{L}\\p{N}])(?:int|uint|byte|f32|f64|bool|string|any|vec|map|thread)(?![_\\p{L}\\p{N}])",
+          "name": "support.type.primitive.fire"
+        }
+      ]
+    },
+    "type-expression": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "match": "(?<![_\\p{L}\\p{N}])(?:int|uint|byte|f32|f64|bool|string|any|vec|map|thread|func|oper|mod|type|nil)(?![_\\p{L}\\p{N}])",
+          "name": "support.type.primitive.fire"
+        },
+        {
+          "begin": "\\[",
+          "end": "\\]",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.generic.begin.fire"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.generic.end.fire"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#type-expression"
+            }
+          ]
+        },
+        {
+          "match": "->",
+          "name": "keyword.operator.arrow.fire"
+        },
+        {
+          "match": "\\|",
+          "name": "keyword.operator.type.union.fire"
+        },
+        {
+          "match": "([_\\p{L}][_\\p{L}\\p{N}]*)\\s*(:)(?!:)",
+          "captures": {
+            "1": {
+              "name": "entity.name.namespace.fire"
+            },
+            "2": {
+              "name": "punctuation.accessor.module.fire"
+            }
+          }
+        },
+        {
+          "match": "[_\\p{L}][_\\p{L}\\p{N}]*",
+          "name": "entity.name.type.fire"
+        }
+      ]
+    },
+    "type-hint": {
+      "comment": "': T' after a declared name, parameter or field; ends before ',', ')', '=', ';', '{', '}' or 'in'",
+      "begin": "(:)",
+      "beginCaptures": {
+        "1": {
+          "name": "punctuation.separator.type.fire"
+        }
+      },
+      "end": "(?=[,)=;{}]|(?<![_\\p{L}\\p{N}])(?:in)(?![_\\p{L}\\p{N}]))",
+      "patterns": [
+        {
+          "include": "#type-expression"
+        }
+      ]
+    },
+    "return-type": {
+      "begin": "(->)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.operator.arrow.fire"
+        }
+      },
+      "end": "(?=[{;,)]|=)",
+      "patterns": [
+        {
+          "include": "#type-expression"
+        }
+      ]
+    },
+    "parameters": {
+      "begin": "\\(",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.parameters.begin.fire"
+        }
+      },
+      "end": "\\)",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.parameters.end.fire"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "match": "([_\\p{L}][_\\p{L}\\p{N}]*)\\s*(\\.\\.\\.)?",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.fire"
+            },
+            "2": {
+              "name": "keyword.operator.variadic.fire"
+            }
+          }
+        },
+        {
+          "include": "#type-hint"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.parameter.fire"
+        }
+      ]
+    },
+    "function-signature": {
+      "comment": "func name(params) -> T, func(params) -> T, oper name(a, b) -> T, oper(a, b)",
+      "begin": "(?<![_\\p{L}\\p{N}])(func|oper)(?:\\s+([_\\p{L}][_\\p{L}\\p{N}]*))?\\s*(?=\\()",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.function.fire"
+        },
+        "2": {
+          "name": "entity.name.function.fire"
+        }
+      },
+      "end": "(?=[{;])",
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#parameters"
+        },
+        {
+          "include": "#return-type"
+        }
+      ]
+    },
+    "type-declaration": {
+      "patterns": [
+        {
+          "comment": "type Name: Super, geo:Other { ... }, type Name = int;",
+          "begin": "(?<![_\\p{L}\\p{N}])(type)\\s+([_\\p{L}][_\\p{L}\\p{N}]*)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.type.fire"
+            },
+            "2": {
+              "name": "entity.name.type.fire"
+            }
+          },
+          "end": "(?=[{=;])",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "match": ":",
+              "name": "punctuation.separator.inheritance.fire"
+            },
+            {
+              "match": ",",
+              "name": "punctuation.separator.comma.fire"
+            },
+            {
+              "include": "#type-expression"
+            }
+          ]
+        },
+        {
+          "comment": "type literal: type: Super { ... } or type { ... }",
+          "begin": "(?<![_\\p{L}\\p{N}])(type)\\s*(:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.type.fire"
+            },
+            "2": {
+              "name": "punctuation.separator.inheritance.fire"
+            }
+          },
+          "end": "(?=[{;])",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "match": ",",
+              "name": "punctuation.separator.comma.fire"
+            },
+            {
+              "include": "#type-expression"
+            }
+          ]
+        }
+      ]
+    },
+    "module-declaration": {
+      "match": "(?<![_\\p{L}\\p{N}])(mod)\\s+([_\\p{L}][_\\p{L}\\p{N}]*)(?=\\s*\\{)",
+      "captures": {
+        "1": {
+          "name": "storage.type.module.fire"
+        },
+        "2": {
+          "name": "entity.name.namespace.fire"
+        }
+      }
+    },
+    "variable-declaration": {
+      "comment": "var a: int, b = ...; const c = ...; the names and hints up to '=' or ';'",
+      "begin": "(?<![_\\p{L}\\p{N}])(?:(var)|(const)(?!\\s+(?:var|func|oper|mod|type)(?![_\\p{L}\\p{N}])))(?![_\\p{L}\\p{N}])",
+      "beginCaptures": {
+        "1": {
+          "name": "storage.type.fire"
+        },
+        "2": {
+          "name": "storage.modifier.fire"
+        }
+      },
+      "end": "(?=(?<!=)=(?!=)|;|\\))",
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#type-hint"
+        },
+        {
+          "match": "[_\\p{L}][_\\p{L}\\p{N}]*",
+          "name": "variable.other.declaration.fire"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.fire"
+        }
+      ]
+    },
+    "as-declaration": {
+      "comment": "expr as [const] name [: T] (, name [: T])*; -- the same shape the parser reads as a declaration: a name (not a keyword) and nothing but names, hints and commas up to ';'",
+      "begin": "(?<![_\\p{L}\\p{N}])(as)(?:\\s+(const))?(?=\\s+(?!(?:nil|int|uint|f32|f64|string|byte|bool|any|type|as|var|const|func|oper|thread|vec|map|mod|match|try|return|if|else|for|while|loop|break|continue|true|false)(?![_\\p{L}\\p{N}]))[_\\p{L}][_\\p{L}\\p{N}]*(?:[\\s_\\p{L}\\p{N},:|\\[\\]]|->)*;)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.operator.as.fire"
+        },
+        "2": {
+          "name": "storage.modifier.fire"
+        }
+      },
+      "end": "(?=;)",
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#type-hint"
+        },
+        {
+          "match": "[_\\p{L}][_\\p{L}\\p{N}]*",
+          "name": "variable.other.declaration.fire"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.fire"
+        }
+      ]
+    },
+    "for-each": {
+      "comment": "'each' and 'in' are not reserved: only 'for each <names> in' highlights them",
+      "begin": "(?<![_\\p{L}\\p{N}])(for)\\s+(each)(?![_\\p{L}\\p{N}])",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.loop.fire"
+        },
+        "2": {
+          "name": "keyword.control.loop.each.fire"
+        }
+      },
+      "end": "(?<![_\\p{L}\\p{N}])(in)(?![_\\p{L}\\p{N}])",
+      "endCaptures": {
+        "1": {
+          "name": "keyword.control.loop.in.fire"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#type-hint"
+        },
+        {
+          "match": "[_\\p{L}][_\\p{L}\\p{N}]*(?=\\s*(?:[,:]|in(?![_\\p{L}\\p{N}])))",
+          "name": "variable.other.declaration.fire"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.fire"
+        }
+      ]
+    },
+    "construction": {
+      "comment": "Point:{...} and geo:Point:{...}: the last name before ':{' is the type",
+      "match": "((?:[_\\p{L}][_\\p{L}\\p{N}]*\\s*:\\s*)*)([_\\p{L}][_\\p{L}\\p{N}]*)\\s*(:)(?=\\s*\\{)",
+      "captures": {
+        "1": {
+          "patterns": [
+            {
+              "match": "([_\\p{L}][_\\p{L}\\p{N}]*)\\s*(:)",
+              "captures": {
+                "1": {
+                  "name": "entity.name.namespace.fire"
+                },
+                "2": {
+                  "name": "punctuation.accessor.module.fire"
+                }
+              }
+            }
+          ]
+        },
+        "2": {
+          "name": "entity.name.type.fire"
+        },
+        "3": {
+          "name": "punctuation.accessor.module.fire"
+        }
+      }
+    },
+    "module-access": {
+      "comment": "a:b reaches a module member (objects use '.')",
+      "match": "([_\\p{L}][_\\p{L}\\p{N}]*)\\s*(:)(?=\\s*[_\\p{L}])",
+      "captures": {
+        "1": {
+          "name": "entity.name.namespace.fire"
+        },
+        "2": {
+          "name": "punctuation.accessor.module.fire"
+        }
+      }
+    },
+    "member-access": {
+      "patterns": [
+        {
+          "match": "(?<!\\.)(\\.)([_\\p{L}][_\\p{L}\\p{N}]*)(?=\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.fire"
+            },
+            "2": {
+              "name": "entity.name.function.call.fire"
+            }
+          }
+        },
+        {
+          "match": "(?<!\\.)(\\.)([_\\p{L}][_\\p{L}\\p{N}]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.fire"
+            },
+            "2": {
+              "name": "variable.other.property.fire"
+            }
+          }
+        }
+      ]
+    },
+    "function-call": {
+      "match": "([_\\p{L}][_\\p{L}\\p{N}]*)\\s*(?=\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.call.fire"
+        }
+      }
+    },
+    "operators": {
+      "patterns": [
+        {
+          "match": "\\.\\.\\.",
+          "name": "keyword.operator.variadic.fire"
+        },
+        {
+          "match": "\\.\\.",
+          "name": "keyword.operator.concat.fire"
+        },
+        {
+          "match": "\\*\\*=|\\*=|\\+=|-=|/=|%=",
+          "name": "keyword.operator.assignment.compound.fire"
+        },
+        {
+          "match": "\\+\\+|--",
+          "name": "keyword.operator.increment.fire"
+        },
+        {
+          "match": "->",
+          "name": "keyword.operator.arrow.fire"
+        },
+        {
+          "match": "==|!=|<=|>=|<|>",
+          "name": "keyword.operator.comparison.fire"
+        },
+        {
+          "match": "&&|\\|\\||&|\\||!",
+          "name": "keyword.operator.logical.fire"
+        },
+        {
+          "match": "\\*\\*|[+\\-*/%]",
+          "name": "keyword.operator.arithmetic.fire"
+        },
+        {
+          "match": "=",
+          "name": "keyword.operator.assignment.fire"
+        }
+      ]
+    },
+    "punctuation": {
+      "patterns": [
+        {
+          "match": ";",
+          "name": "punctuation.terminator.statement.fire"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.comma.fire"
+        },
+        {
+          "match": ":",
+          "name": "punctuation.accessor.module.fire"
+        },
+        {
+          "match": "\\.",
+          "name": "punctuation.accessor.fire"
+        },
+        {
+          "match": "[(){}\\[\\]]",
+          "name": "punctuation.section.brackets.fire"
+        }
+      ]
+    },
+    "invalid": {
+      "comment": "the lexer rejects these: there are no bitwise operators and no '?', '@', '$' tokens",
+      "match": "[\\^~?@$]",
+      "name": "invalid.illegal.fire"
+    },
+    "identifiers": {
+      "match": "[_\\p{L}][_\\p{L}\\p{N}]*",
+      "name": "variable.other.fire"
+    }
+  }
+}
