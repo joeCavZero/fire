@@ -3,7 +3,6 @@ use crate::core::utils::*;
 #[derive(Debug, Clone)]
 pub enum FireInstruction {
     PushConst(usize),
-    MakeImmutable,
 
     PushLocal(usize), // ...| ---> ...|v| , v := *<usize>
     ReserveLocal(usize),

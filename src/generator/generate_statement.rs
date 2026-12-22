@@ -269,16 +269,6 @@ pub fn generate_match_statement(
     Ok(())
 }
 
-pub fn generate_make_immutable_if_needed(
-    context: &mut FireGeneratorContext,
-    immutable: bool,
-    pos: FirePosition,
-) {
-    if immutable {
-        context.push_positioned_instruction(FireInstruction::MakeImmutable, pos);
-    }
-}
-
 pub fn generate_binded_local_declaration(
     env: &mut FireEnv,
 

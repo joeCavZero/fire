@@ -424,7 +424,7 @@ fn generate_module_members_into_existing_module_scope(
         };
         let name_ptr = env.ensure_pooled_name_ptr(name.clone());
 
-        context.push_positioned_instruction(FireInstruction::PushHeapRef(module_ptr), pos.clone());
+        context.push_positioned_instruction(FireInstruction::PushHeap(module_ptr), pos.clone());
 
         match declaration {
             FireDeclaration::Var(_) => unreachable!("module variables are generated above"),
@@ -474,7 +474,6 @@ fn generate_module_members_into_existing_module_scope(
             }
         }
 
-        generate_make_immutable_if_needed(context, immutable, pos.clone());
         context.push_positioned_instruction(FireInstruction::Duplicate, pos.clone());
         context.push_positioned_instruction(FireInstruction::BindLocal(local), pos.clone());
         context
@@ -516,14 +515,13 @@ fn generate_module_scope_variables(
         let local = generate_reserved_temporary_local(env, context, pos.clone());
         let name_ptr = env.ensure_pooled_name_ptr(name.name.value.clone());
 
-        context.push_positioned_instruction(FireInstruction::PushHeapRef(module_ptr), pos.clone());
+        context.push_positioned_instruction(FireInstruction::PushHeap(module_ptr), pos.clone());
 
         match generate_value_source(env, context, source, pos.clone()) {
             Ok(()) => {}
             Err(e) => return Err(e),
         }
 
-        generate_make_immutable_if_needed(context, immutable, pos.clone());
         context.push_positioned_instruction(FireInstruction::Duplicate, pos.clone());
         context.push_positioned_instruction(FireInstruction::BindLocal(local), pos.clone());
         context.push_positioned_instruction(

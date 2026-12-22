@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
+mod common;
+
 use fire::core::*;
 use fire::lexer::*;
 use fire::parser::*;
@@ -229,9 +231,21 @@ fn increment_and_decrement_run() {
 fn increment_respects_const() {
     assert!(run("const c = 1; c++; return c;").is_err());
     assert!(run("const c = 1; c--; return c;").is_err());
-    // Deep const: fields of a constant object are constant too.
-    assert!(run("type T { var x: int; } const o = T:{x = 1}; o.x++; return o.x;").is_err());
-    assert!(run(r#"const m = {"x" = 1}; m["x"]++; return m["x"];"#).is_err());
+    assert!(run("type T { const x: int = 1; } var o = T:{}; o.x++; return o.x;").is_err());
+    // Const protects the name, not what the value contains.
+    assert_eq!(
+        run_int("type T { var x: int; } const o = T:{x = 1}; o.x++; return o.x;"),
+        2
+    );
+    assert_eq!(
+        run_int(r#"const m = {"x" = 1}; m["x"]++; return m["x"];"#),
+        2
+    );
+    common::assert_frozen(
+        "type T { var x: int; } var o = freeze(T:{x = 1}); o.x++; return 0;",
+        "object",
+    );
+    common::assert_frozen(r#"var m = freeze({"x" = 1}); m["x"]++; return 0;"#, "map");
 }
 
 #[test]

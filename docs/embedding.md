@@ -38,14 +38,60 @@ those names is never used for maps. Entries are never attributes: a hook is
 found even when the map has an entry with the same name, and without a hook
 `m.name` is an error. See [maps.md](maps.md).
 
-`const` is deep, and hooks must respect it: when `x` is const, argument 0 of
-`x.name(...)` is a `FireBinded::Immutable` cell and `get_arg_value_mut(0)`
-returns `None`. A hook that changes `x` through `env_mut()` must check the cell
-first and return `FireError::CannotMutateImmutable`; one that returns a value
-stored inside a const `x` must return it as `FireBinded::Immutable`.
+`const` only protects names, fields and members, so a hook does not have to
+care about it: its arguments never carry a const mark. A hook that changes its
+argument must respect frozen values, which the accesses below do for it.
 
 Compound assignments (`+=`, ...) and `x++` / `x--` go through the same hooks
 as the operator they stand for.
+
+## Frozen values
+
+Vectors, maps and objects can be frozen: any later change is an error, through
+every reference. The core has no syntax or method for it; the host decides how
+to offer it.
+
+```rust
+unit.register_immutable_native_function(env, "freeze", |ctx| {
+    let cell = ctx.get_arg_cell(0).ok_or(FireError::ExpectedReference)?.clone();
+    ctx.env_mut().freeze(cell.value())?;
+    Ok(cell)
+})?;
+```
+
+- `env.freeze(&cell)` freezes the value `cell` refers to and everything reached
+  through the items and fields of vectors, maps and objects. It does not enter
+  types, modules, functions, operations or threads. Freezing twice is fine, and
+  so are cycles. It does nothing to scalars and strings. Nothing unfreezes.
+- `env.is_frozen(&cell)` tells whether the value itself is frozen.
+- To change a value, use one of these. They return `Result<&mut FireValue,
+  FireError>` and refuse a frozen value with `FireError::FrozenValue`:
+  - `ctx.get_arg_value_mut(i)`, `ctx.get_value_mut(ptr)`;
+  - `ctx.get_left_value_mut()` and `ctx.get_right_value_mut()` in operations;
+  - `env.modify_heap(ptr)`, which the others use.
+
+  An argument that is missing or is a scalar is `FireError::ExpectedReference`.
+- `error.is_frozen_value()` recognizes the error, also inside a position or a
+  stack of errors. Assigning a const field or member is a different error,
+  `FireError::CannotMutateImmutable`.
+
+**Accesses that ignore the frozen state.** These are reachable through
+`ctx.env_mut()` and give the raw value without any check, so a host that uses
+them on a vector, map or object must call `is_frozen` first:
+
+- `env.get_heap_mut(ptr)`;
+- `env.get_coloured_heap_mut(ptr)`;
+- `env.heap_mut()`, the whole heap.
+
+Copying is not a change: a value cloned into a new heap slot is not frozen,
+while the values it refers to are the same ones, frozen or not.
+
+## Globals in the heap
+
+The heap slot of a global declared in a program, or registered with
+`register_mutable_*`, stores a cell: the scalar, or a reference to the value.
+`env.resolve_cell(&cell)` follows it to the value itself. The arguments of a
+native function are already resolved.
 
 ## Compile errors
 

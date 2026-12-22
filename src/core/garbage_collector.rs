@@ -80,7 +80,6 @@ fn collect_children(value: &FireValue) -> Vec<FireHeapPtr> {
 fn sweep(env: &mut FireEnv) {
     env.heap_mut()
         .retain(|_, heap_value| heap_value.colour == FireColour::Black);
-    env.drop_dead_read_only_values();
 }
 
 fn collect_value_children(value: &FireValue, children: &mut Vec<FireHeapPtr>) {

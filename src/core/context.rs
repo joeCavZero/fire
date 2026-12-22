@@ -84,8 +84,10 @@ impl<'a> FireNativeFunctionCallContext<'a> {
         self.env.get_heap(ptr)
     }
 
-    pub fn get_value_mut(&mut self, ptr: FireHeapPtr) -> Option<&mut FireValue> {
-        self.env.get_heap_mut(ptr)
+    /// The value at `ptr`, to change it. A frozen value is refused with
+    /// `FireError::FrozenValue`.
+    pub fn get_value_mut(&mut self, ptr: FireHeapPtr) -> Result<&mut FireValue, FireError> {
+        self.env.modify_heap(ptr)
     }
 
     pub fn get_arg_value(&self, arg: usize) -> Option<FireBinded<&FireValue>> {
@@ -102,13 +104,13 @@ impl<'a> FireNativeFunctionCallContext<'a> {
         }
     }
 
-    pub fn get_arg_value_mut(&mut self, arg: usize) -> Option<FireBinded<&mut FireValue>> {
+    /// The value argument `arg` refers to, to change it. A frozen value is
+    /// refused with `FireError::FrozenValue`; an argument that is missing or
+    /// is a scalar, with `FireError::ExpectedReference`.
+    pub fn get_arg_value_mut(&mut self, arg: usize) -> Result<&mut FireValue, FireError> {
         match self.args.get(arg) {
-            Some(FireBinded::Mutable(FireCell::Reference(ptr))) => {
-                self.env.get_heap_mut(*ptr).map(FireBinded::Mutable)
-            }
-
-            _ => None,
+            Some(cell) => modify_cell(self.env, cell),
+            None => Err(FireError::ExpectedReference),
         }
     }
 
@@ -163,6 +165,16 @@ impl<'a> FireNativeFunctionCallContext<'a> {
             Ok(result) => Ok(result),
             Err(e) => Err(e),
         }
+    }
+}
+
+fn modify_cell<'a>(
+    env: &'a mut FireEnv,
+    cell: &FireBindedCell,
+) -> Result<&'a mut FireValue, FireError> {
+    match cell.value() {
+        FireCell::Reference(ptr) => env.modify_heap(*ptr),
+        _ => Err(FireError::ExpectedReference),
     }
 }
 
@@ -251,8 +263,10 @@ impl<'a> FireNativeOperationCallContext<'a> {
         self.env.get_heap(ptr)
     }
 
-    pub fn get_value_mut(&mut self, ptr: FireHeapPtr) -> Option<&mut FireValue> {
-        self.env.get_heap_mut(ptr)
+    /// The value at `ptr`, to change it. A frozen value is refused with
+    /// `FireError::FrozenValue`.
+    pub fn get_value_mut(&mut self, ptr: FireHeapPtr) -> Result<&mut FireValue, FireError> {
+        self.env.modify_heap(ptr)
     }
 
     pub fn get_left_value(&self) -> Option<FireBinded<&FireValue>> {
@@ -269,14 +283,11 @@ impl<'a> FireNativeOperationCallContext<'a> {
         }
     }
 
-    pub fn get_left_value_mut(&mut self) -> Option<FireBinded<&mut FireValue>> {
-        match &self.left {
-            FireBinded::Mutable(FireCell::Reference(ptr)) => {
-                self.env.get_heap_mut(*ptr).map(FireBinded::Mutable)
-            }
-
-            _ => None,
-        }
+    /// The value the left operand refers to, to change it. A frozen value is
+    /// refused with `FireError::FrozenValue`, a scalar with
+    /// `FireError::ExpectedReference`.
+    pub fn get_left_value_mut(&mut self) -> Result<&mut FireValue, FireError> {
+        modify_cell(self.env, &self.left)
     }
 
     pub fn get_right_value(&self) -> Option<FireBinded<&FireValue>> {
@@ -293,14 +304,11 @@ impl<'a> FireNativeOperationCallContext<'a> {
         }
     }
 
-    pub fn get_right_value_mut(&mut self) -> Option<FireBinded<&mut FireValue>> {
-        match &self.right {
-            FireBinded::Mutable(FireCell::Reference(ptr)) => {
-                self.env.get_heap_mut(*ptr).map(FireBinded::Mutable)
-            }
-
-            _ => None,
-        }
+    /// The value the right operand refers to, to change it. A frozen value is
+    /// refused with `FireError::FrozenValue`, a scalar with
+    /// `FireError::ExpectedReference`.
+    pub fn get_right_value_mut(&mut self) -> Result<&mut FireValue, FireError> {
+        modify_cell(self.env, &self.right)
     }
 
     pub fn create_value(&mut self, value: FireValue) -> FireHeapPtr {

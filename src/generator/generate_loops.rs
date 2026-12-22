@@ -185,8 +185,8 @@ pub fn generate_for_statement(
 ///     0; BindLocal(index)
 /// next:
 ///     it; version; index; IterNext; JumpIfFalse(end)
-///     [it; index; IterKey; MakeImmutable; BindLocal(position)]
-///     it; index; IterValue; MakeImmutable; BindLocal(value)
+///     [it; index; IterKey; BindLocal(position)]
+///     it; index; IterValue; BindLocal(value)
 ///     body
 /// step:                                   // `continue` jumps here
 ///     index; 1; Add; BindLocal(index); Jump(next)
@@ -255,7 +255,6 @@ pub fn generate_for_each_statement(
         context
             .push_positioned_instruction(FireInstruction::PushLocal(index_local), name_pos.clone());
         context.push_positioned_instruction(instruction, name_pos.clone());
-        context.push_positioned_instruction(FireInstruction::MakeImmutable, name_pos.clone());
 
         let local = context.create_local(name.name.value.clone());
         context.mark_local_const(name.name.value.clone());

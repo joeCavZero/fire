@@ -1,12 +1,15 @@
 //! Spread arguments (`f(args...)`) in every kind of call. A method call
 //! behaves the same with and without `try`, errors included.
 
+mod common;
+
 use fire::core::*;
 
 /// `count(all...)` returns how many arguments it got, receiver included;
 /// `join(self, a, b, c)` shows their order. The hook `total` on maps returns
 /// `100 * arguments + the sum of the int arguments` (receiver excluded), and
-/// `consts` counts the const ones. `change`, `deep` and `bump` write to their
+/// `consts` and `frozens` count the arguments with a const mark (always none)
+/// and the frozen ones. `change`, `deep` and `bump` write to their
 /// arguments.
 const SETUP: &str = r#"
     type P {
@@ -27,7 +30,7 @@ const SETUP: &str = r#"
 
 fn run(body: &str) -> Result<FireCell, FireError> {
     let mut env = FireEnv::new();
-    let mut unit = FireUnit::library();
+    let mut unit = common::freeze_unit(&mut env);
 
     unit.register_custom_access(&mut env, "total", |ctx| {
         let args = ctx.args_len() as isize - 1;
@@ -49,6 +52,16 @@ fn run(body: &str) -> Result<FireCell, FireError> {
             .count();
 
         Ok(FireBinded::Mutable(FireCell::Int(consts as isize)))
+    })
+    .expect("hook registered");
+
+    unit.register_custom_access(&mut env, "frozens", |ctx| {
+        let frozens = (1..ctx.args_len())
+            .filter_map(|index| ctx.get_arg_cell(index))
+            .filter(|cell| ctx.env().is_frozen(cell.value()))
+            .count();
+
+        Ok(FireBinded::Mutable(FireCell::Int(frozens as isize)))
     })
     .expect("hook registered");
 
@@ -225,7 +238,7 @@ fn assert_changes(declarations: &str, spread: &str, read: &str) {
     }
 }
 
-/// Plain calls fail with the const error; with `try` the `else` value is used
+/// Plain calls fail with the frozen error; with `try` the `else` value is used
 /// and the item keeps its value, 1.
 fn assert_refuses_change(declarations: &str, spread: &str, read: &str) {
     for (body, result) in change_results(declarations, spread, read) {
@@ -241,7 +254,12 @@ fn assert_refuses_change(declarations: &str, spread: &str, read: &str) {
                 Ok(value) => panic!("expected {:?} to fail, got {:?}", body, value),
                 Err(e) => {
                     let text = format!("{}", e);
-                    assert!(text.contains("CannotMutateImmutable"), "{}: {}", body, text);
+                    assert!(
+                        text.contains(&common::frozen("vector")),
+                        "{}: {}",
+                        body,
+                        text
+                    );
                 }
             }
         }
@@ -255,52 +273,78 @@ fn items_of_a_mutable_vector_stay_mutable() {
 }
 
 #[test]
-fn items_of_a_const_vector_are_const() {
-    assert_refuses_change("const c = [[1]];", "c", "c[0][0]");
-    // A `var` copy of a const container is still deeply const.
-    assert_refuses_change("const c = [[1]]; var v = c;", "v", "c[0][0]");
+fn items_of_a_const_vector_are_mutable() {
+    assert_changes("const c = [[1]];", "c", "c[0][0]");
+    assert_changes("const c = [[1]]; var v = c;", "v", "c[0][0]");
 }
 
 #[test]
-fn items_of_a_vector_reached_through_a_const_are_const() {
-    assert_refuses_change("const c = [[[1]]];", "c[0]", "c[0][0][0]");
-    assert_refuses_change(
-        r#"const c = {"v" = [[1]]};"#,
-        r#"c["v"]"#,
-        r#"c["v"][0][0]"#,
-    );
-    assert_refuses_change(
-        "type Q { var v; } const c = Q:{v = [[1]]};",
-        "c.v",
-        "c.v[0][0]",
-    );
+fn items_of_a_frozen_vector_are_frozen() {
+    assert_refuses_change("const c = freeze([[1]]);", "c", "c[0][0]");
+    assert_refuses_change("var c = freeze([[1]]); var v = c;", "v", "c[0][0]");
+    // Only the item is frozen, not the vector.
+    assert_refuses_change("var c = [freeze([1])];", "c", "c[0][0]");
 }
 
 #[test]
-fn items_nested_deeper_in_a_const_vector_are_const() {
+fn items_of_a_vector_reached_through_another_value() {
+    for (value, spread) in [
+        ("[[[1]]]", "c[0]"),
+        (r#"{"v" = [[1]]}"#, r#"c["v"]"#),
+        ("Q:{v = [[1]]}", "c.v"),
+    ] {
+        let read = format!("{}[0][0]", spread);
+
+        assert_changes(
+            &format!("type Q {{ var v; }} const c = {};", value),
+            spread,
+            &read,
+        );
+        assert_refuses_change(
+            &format!("type Q {{ var v; }} const c = freeze({});", value),
+            spread,
+            &read,
+        );
+    }
+}
+
+#[test]
+fn items_nested_deeper() {
     for call in ["deep(c...)", "p.deep(c...)"] {
-        let declarations = "const c = [[[1]]];";
+        for (declaration, plain) in [
+            ("const c = [[[1]]];", Ok(9)),
+            ("const c = freeze([[[1]]]);", Err(common::frozen("vector"))),
+        ] {
+            let body = format!("{} {}; return c[0][0][0];", declaration, call);
+            match (&plain, run(&body)) {
+                (Ok(expected), Ok(FireCell::Int(value))) => assert_eq!(value, *expected),
+                (Err(needle), Err(e)) => assert!(format!("{}", e).contains(needle), "{}", e),
+                (_, other) => panic!("{:?}: {:?}", body, other),
+            }
 
-        match run(&format!("{} {}; return 0;", declarations, call)) {
-            Ok(value) => panic!("expected {:?} to fail, got {:?}", call, value),
-            Err(e) => assert!(format!("{}", e).contains("CannotMutateImmutable"), "{}", e),
+            let body = format!("{} try {} else 0; return c[0][0][0];", declaration, call);
+            match run(&body) {
+                Ok(FireCell::Int(value)) => assert_eq!(value, plain.unwrap_or(1), "{}", body),
+                other => panic!("{:?}: {:?}", body, other),
+            }
         }
-
-        let body = format!("{} try {} else 0; return c[0][0][0];", declarations, call);
-        assert!(matches!(run(&body), Ok(FireCell::Int(1))), "{}", body);
     }
 }
 
 /// Parameters can always be reassigned, whatever the argument was.
 #[test]
 fn scalar_items_of_a_const_vector() {
-    for vector in ["const", "var"] {
+    for (vector, items) in [
+        ("const", "[1, 2]"),
+        ("var", "[1, 2]"),
+        ("var", "freeze([1, 2])"),
+    ] {
         for call in ["bump(c...)", "p.bump(c...)"] {
             for body in [
-                format!("{} c = [1, 2]; return {} * 10 + c[0];", vector, call),
+                format!("{} c = {}; return {} * 10 + c[0];", vector, items, call),
                 format!(
-                    "{} c = [1, 2]; var r = try {} else -1; return r * 10 + c[0];",
-                    vector, call
+                    "{} c = {}; var r = try {} else -1; return r * 10 + c[0];",
+                    vector, items, call
                 ),
             ] {
                 match run(&body) {
@@ -312,14 +356,27 @@ fn scalar_items_of_a_const_vector() {
     }
 }
 
-/// An access hook on a map sees the binding of each item.
+/// An access hook receives the items themselves: never marked as const, frozen
+/// when the item is (a scalar has no such state).
 #[test]
-fn hooks_receive_the_items_of_a_const_vector_as_const() {
-    for (declaration, expected) in [("const c = [[1], 2];", 2), ("var c = [[1], 2];", 0)] {
-        for call in ["m.consts(c...)", "try m.consts(c...) else -1"] {
-            match run(&format!("{} return {};", declaration, call)) {
-                Ok(FireCell::Int(value)) => assert_eq!(value, expected, "{} {}", declaration, call),
-                other => panic!("expected {} from {:?}, got {:?}", expected, call, other),
+fn hooks_receive_the_items_of_the_vector() {
+    for (declaration, frozens) in [
+        ("const c = [[1], 2];", 0),
+        ("var c = [[1], 2];", 0),
+        ("const c = freeze([[1], 2]);", 1),
+        ("var c = [freeze([1]), [2]];", 1),
+    ] {
+        for (hook, expected) in [("consts", 0), ("frozens", frozens)] {
+            for call in [
+                format!("m.{}(c...)", hook),
+                format!("try m.{}(c...) else -1", hook),
+            ] {
+                match run(&format!("{} return {};", declaration, call)) {
+                    Ok(FireCell::Int(value)) => {
+                        assert_eq!(value, expected, "{} {}", declaration, call)
+                    }
+                    other => panic!("expected {} from {:?}, got {:?}", expected, call, other),
+                }
             }
         }
     }

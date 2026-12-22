@@ -1,6 +1,8 @@
 //! The core knows no special method names (`__add`, `__str`, ...): special
 //! behaviour comes only from hooks the host registers on the unit.
 
+mod common;
+
 use fire::core::*;
 use std::path::Path;
 
@@ -118,11 +120,11 @@ fn custom_access_hook_is_found_by_name() {
 
 /// Hooks for maps, under names the core does not know:
 /// - `total(extra...)`: entries plus extra arguments;
-/// - `put(k, v)`: writes an entry, refusing a const map;
-/// - `first()`: the value of the first entry, const when the map is const;
+/// - `put(k, v)`: writes an entry, which a frozen map refuses;
+/// - `first()`: the value of the first entry;
 /// - `len` and `has`: must never win over the native methods.
 fn unit_with_map_hooks(env: &mut FireEnv) -> FireUnit {
-    let mut unit = FireUnit::library();
+    let mut unit = common::freeze_unit(env);
 
     unit.register_custom_access(env, "total", |ctx| {
         let len = match ctx.get_arg_value(0) {
@@ -148,35 +150,25 @@ fn unit_with_map_hooks(env: &mut FireEnv) -> FireUnit {
         let value = ctx.get_arg_cell(2).cloned().expect("value");
 
         match ctx.get_arg_value_mut(0) {
-            Some(FireBinded::Mutable(FireValue::Box(FireBox::Map(map)))) => {
+            Ok(FireValue::Box(FireBox::Map(map))) => {
                 map.insert(key, value);
                 Ok(FireBinded::Mutable(FireCell::Nil))
             }
-            _ => Err(FireError::CannotMutateImmutable),
+            Ok(_) => Err(FireError::ExpectedReference),
+            Err(e) => Err(e),
         }
     })
     .expect("hook registered");
 
-    unit.register_custom_access(env, "first", |ctx| {
-        let (is_const, value) = match ctx.get_arg_value(0) {
-            Some(value) => {
-                let entry = match value.value() {
-                    FireValue::Box(FireBox::Map(map)) => {
-                        map.keys().next().and_then(|key| map.get(key)).cloned()
-                    }
-                    _ => None,
-                };
-                (matches!(value, FireBinded::Immutable(_)), entry)
+    unit.register_custom_access(env, "first", |ctx| match ctx.get_arg_value(0) {
+        Some(value) => match value.value() {
+            FireValue::Box(FireBox::Map(map)) => {
+                let key = map.keys().next().expect("an entry");
+                Ok(map.get(key).cloned().expect("its value"))
             }
-            None => return Err(FireError::ExpectedReference),
-        };
-        let cell = value.expect("an entry").value().clone();
-
-        Ok(if is_const {
-            FireBinded::Immutable(cell)
-        } else {
-            FireBinded::Mutable(cell)
-        })
+            _ => Err(FireError::ExpectedReference),
+        },
+        None => Err(FireError::ExpectedReference),
     })
     .expect("hook registered");
 
@@ -233,8 +225,12 @@ fn custom_access_works_on_maps_in_try_calls() {
         3,
     );
     assert_map_int(
-        r#"const m = {"a" = 1}; return try m.put("a", 2) else 9;"#,
-        9,
+        r#"const m = {"a" = 1}; try m.put("a", 2) else 9; return m["a"];"#,
+        2,
+    );
+    assert_map_int(
+        r#"var m = freeze({"a" = 1}); return (try m.put("a", 2) else 9) + m["a"];"#,
+        10,
     );
 }
 
@@ -318,26 +314,58 @@ fn map_without_method_or_hook_keeps_the_error() {
 }
 
 #[test]
-fn custom_access_keeps_maps_deeply_const() {
-    let error = "CannotMutateImmutable";
+fn custom_access_on_const_maps() {
+    for (body, expected) in [
+        (r#"const m = {"a" = 1}; return m.total();"#, 1),
+        (r#"const m = {"a" = 1}; m.put("a", 2); return m["a"];"#, 2),
+        (
+            r#"const m = {"a" = 1}; var n = m; n.put("a", 2); return m["a"];"#,
+            2,
+        ),
+        (
+            r#"const m = {"in" = {}}; m["in"].put("a", 2); return m["in"]["a"];"#,
+            2,
+        ),
+        (
+            r#"const m = {"v" = [1]}; m.first()[0] = 2; return m["v"][0];"#,
+            2,
+        ),
+        (
+            r#"var m = {"v" = [1]}; m.first()[0] = 2; return m["v"][0];"#,
+            2,
+        ),
+    ] {
+        assert_map_int(body, expected);
+    }
+    assert_map_error(
+        "const m = {}; m.total = 2; return 0;",
+        "a map has no attribute 'total'",
+    );
+}
 
-    assert_map_int(r#"const m = {"a" = 1}; return m.total();"#, 1);
-    assert_map_error(r#"const m = {"a" = 1}; m.put("a", 2); return 0;"#, error);
+#[test]
+fn custom_access_on_frozen_maps() {
+    let map = common::frozen("map");
+
+    assert_map_int(r#"var m = freeze({"a" = 1}); return m.total();"#, 1);
     assert_map_error(
-        r#"const m = {"a" = 1}; var n = m; n.put("a", 2); return 0;"#,
-        error,
+        r#"var m = freeze({"a" = 1}); m.put("a", 2); return 0;"#,
+        &map,
     );
     assert_map_error(
-        r#"const m = {"in" = {}}; m["in"].put("a", 2); return 0;"#,
-        error,
+        r#"var m = freeze({"a" = 1}); var n = m; n.put("a", 2); return 0;"#,
+        &map,
     );
     assert_map_error(
-        r#"const m = {"v" = [1]}; m.first()[0] = 2; return 0;"#,
-        error,
+        r#"var m = freeze({"in" = {}}); m["in"].put("a", 2); return 0;"#,
+        &map,
     );
-    assert_map_int(
-        r#"var m = {"v" = [1]}; m.first()[0] = 2; return m["v"][0];"#,
-        2,
+    assert_map_error(
+        r#"var m = freeze({"v" = [1]}); m.first()[0] = 2; return 0;"#,
+        &common::frozen("vector"),
     );
-    assert_map_error("const m = {}; m.total = 2; return 0;", error);
+    assert_map_error(
+        "var m = freeze({}); m.total = 2; return 0;",
+        "a map has no attribute 'total'",
+    );
 }

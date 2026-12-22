@@ -3,17 +3,14 @@
 //! Assignment still refuses to change a const.
 //!
 //! Whether a binding can be reassigned depends only on its declaration: `var`
-//! and parameters always can, `const` never can. Separately, a reference to a
-//! const container stays read only through any binding that holds it.
+//! and parameters always can, `const` never can. It says nothing about the
+//! value: a container held by a const changes like any other, unless it is
+//! frozen (see `tests/frozen.rs`).
 
+mod common;
+
+use common::{assert_frozen, run, run_program};
 use fire::core::*;
-
-fn run(body: &str) -> Result<FireCell, FireError> {
-    let source = format!("return func() {{ {} }};", body);
-    FireEnv::new()
-        .run_function_from_source(&source, vec![], 0)
-        .map(|cell| cell.value().clone())
-}
 
 fn run_int(body: &str) -> isize {
     match run(body) {
@@ -27,8 +24,8 @@ fn assert_const_error(body: &str) {
         Ok(value) => panic!("expected {:?} to fail, got {:?}", body, value),
         Err(e) => {
             let text = format!("{}", e);
-            // Assigning to a const name is a compile error; writing through a
-            // const reference is a runtime error.
+            // Assigning to a const name is a compile error; assigning to a
+            // const field or member is a runtime error.
             assert!(
                 text.contains("CannotMutateImmutable") || text.contains("it is declared const"),
                 "{}",
@@ -217,9 +214,27 @@ fn reassigning_a_const_is_still_an_error() {
 }
 
 #[test]
-fn const_stays_deep() {
-    assert_const_error("for (var i = 0; i < 2; i++) { const v = [i]; v[0] = 5; } return 0;");
-    assert_const_error(r#"for each x in [1] { const m = {"a" = x}; m["a"] = 2; } return 0;"#);
+fn const_is_not_deep() {
+    assert_eq!(
+        run_int(
+            "var s = 0; for (var i = 0; i < 2; i++) { const v = [i]; v[0] += 5; s += v[0]; } return s;"
+        ),
+        11
+    );
+    assert_eq!(
+        run_int(
+            r#"var s = 0; for each x in [1] { const m = {"a" = x}; m["a"] = 2; s = m["a"]; } return s;"#
+        ),
+        2
+    );
+    assert_frozen(
+        "for (var i = 0; i < 2; i++) { const v = freeze([i]); v[0] = 5; } return 0;",
+        "vector",
+    );
+    assert_frozen(
+        r#"for each x in [1] { const m = freeze({"a" = x}); m["a"] = 2; } return 0;"#,
+        "map",
+    );
 }
 
 #[test]
@@ -244,15 +259,7 @@ fn shadowing_still_works() {
     );
 }
 
-// ------------------------------------------- binding vs read-only values
-
-fn run_program(source: &str) -> Result<FireCell, FireError> {
-    let mut env = FireEnv::new();
-    let unit = env.load_program_from_source(source, 0)?;
-    env.run(unit.init().expect("program init function"), &unit)?;
-    env.run_global_function("main", &unit, vec![])
-        .map(|cell| cell.value().clone())
-}
+// ------------------------------------------- the binding vs the value
 
 fn program_int(source: &str) -> isize {
     match run_program(source) {
@@ -266,8 +273,8 @@ fn assert_program_const_error(source: &str) {
         Ok(value) => panic!("expected {:?} to fail, got {:?}", source, value),
         Err(e) => {
             let text = format!("{}", e);
-            // Assigning to a const name is a compile error; writing through a
-            // const reference is a runtime error.
+            // Assigning to a const name is a compile error; assigning to a
+            // const field or member is a runtime error.
             assert!(
                 text.contains("CannotMutateImmutable") || text.contains("it is declared const"),
                 "{}",
@@ -305,7 +312,7 @@ fn var_copy_of_a_const_vector_item_can_be_reassigned() {
 }
 
 #[test]
-fn var_holding_a_const_container_can_be_reassigned_but_not_mutated() {
+fn var_holding_a_const_container_shares_it() {
     assert_eq!(
         run_int("const v = [1]; var a = v; a = [2]; return a[0];"),
         2
@@ -314,9 +321,26 @@ fn var_holding_a_const_container_can_be_reassigned_but_not_mutated() {
         run_int("const v = [1]; var a = v; a = [2]; a[0] = 7; return a[0] * 10 + v[0];"),
         71
     );
-    assert_const_error("const v = [1]; var a = v; a[0] = 1; return 0;");
-    // Deep: a nested container read from a const one is read only too.
-    assert_const_error("const v = [[1]]; var a = v[0]; a[0] = 2; return 0;");
+    assert_eq!(
+        run_int("const v = [1]; var a = v; a[0] = 5; return v[0];"),
+        5
+    );
+    assert_eq!(
+        run_int("const v = [[1]]; var a = v[0]; a[0] = 2; return v[0][0];"),
+        2
+    );
+    assert_frozen(
+        "const v = freeze([1]); var a = v; a[0] = 1; return 0;",
+        "vector",
+    );
+    assert_frozen(
+        "const v = freeze([[1]]); var a = v[0]; a[0] = 2; return 0;",
+        "vector",
+    );
+    assert_eq!(
+        run_int("const v = freeze([1]); var a = v; a = [2]; a[0] = 7; return a[0] * 10 + v[0];"),
+        71
+    );
     assert_eq!(
         run_int("const v = [[1]]; var a = v[0]; a = [5]; return a[0];"),
         5
@@ -339,8 +363,15 @@ fn parameters_can_always_be_reassigned() {
         run_int("const v = [1]; var f = func(a) { a = [4]; return a[0]; }; return f(v);"),
         4
     );
-    // A const container passed as an argument stays read only.
-    assert_const_error("const v = [1]; var f = func(a) { a[0] = 4; return 0; }; return f(v);");
+    // The parameter refers to the same container.
+    assert_eq!(
+        run_int("const v = [1]; var f = func(a) { a[0] = 4; return 0; }; return f(v) + v[0];"),
+        4
+    );
+    assert_frozen(
+        "const v = freeze([1]); var f = func(a) { a[0] = 4; return 0; }; return f(v);",
+        "vector",
+    );
 }
 
 #[test]
@@ -355,18 +386,35 @@ fn as_declarations_follow_their_declaration() {
         run_int("[1] as const c; var d = c; d = [2]; return d[0];"),
         2
     );
-    assert_const_error("[1] as const c; var d = c; d[0] = 2; return 0;");
-    assert_const_error("[1] as const c; c[0] = 2; return 0;");
+    assert_const_error("[1] as const c; c = [2]; return 0;");
+    assert_eq!(
+        run_int("[1] as const c; var d = c; d[0] = 2; return c[0];"),
+        2
+    );
+    assert_eq!(run_int("[1] as const c; c[0] = 2; return c[0];"), 2);
+    assert_frozen(
+        "freeze([1]) as const c; var d = c; d[0] = 2; return 0;",
+        "vector",
+    );
+    assert_frozen("freeze([1]) as const c; c[0] = 2; return 0;", "vector");
 }
 
 #[test]
 fn const_object_and_const_fields() {
-    // A const object: its fields are read only, copies of them are not.
+    // A const object: only the name is const.
     assert_eq!(
         run_int("type P { var x; } const o = P:{x = 1}; var a = o.x; a = 5; return a;"),
         5
     );
-    assert_const_error("type P { var x; } const o = P:{x = 1}; var b = o; b.x = 2; return 0;");
+    assert_const_error("type P { var x; } const o = P:{x = 1}; o = P:{}; return 0;");
+    assert_eq!(
+        run_int("type P { var x; } const o = P:{x = 1}; var b = o; b.x = 2; return o.x;"),
+        2
+    );
+    assert_frozen(
+        "type P { var x; } const o = freeze(P:{x = 1}); var b = o; b.x = 2; return 0;",
+        "object",
+    );
     assert_eq!(
         run_int(
             "type P { var x; } const o = P:{x = 1}; var b = o; b = P:{x = 3}; b.x = 4; return b.x;"
@@ -387,8 +435,22 @@ fn const_map() {
         run_int(r#"const m = {"a" = 1}; var a = m["a"]; a = 2; return a;"#),
         2
     );
-    assert_const_error(r#"const m = {"a" = 1}; var b = m; b["a"] = 2; return 0;"#);
-    assert_const_error(r#"const m = {"a" = 1}; var b = m; b.remove("a"); return 0;"#);
+    assert_eq!(
+        run_int(r#"const m = {"a" = 1}; var b = m; b["a"] = 2; return m["a"];"#),
+        2
+    );
+    assert_eq!(
+        run_int(r#"const m = {"a" = 1}; var b = m; b.remove("a"); return m.len();"#),
+        0
+    );
+    assert_frozen(
+        r#"const m = freeze({"a" = 1}); var b = m; b["a"] = 2; return 0;"#,
+        "map",
+    );
+    assert_frozen(
+        r#"const m = freeze({"a" = 1}); var b = m; b.remove("a"); return 0;"#,
+        "map",
+    );
     assert_eq!(
         run_int(r#"const m = {"a" = 1}; var b = m; b = {"a" = 5}; b["a"] = 6; return b["a"];"#),
         6
@@ -414,7 +476,15 @@ fn const_bindings_still_refuse_assignment() {
         2
     );
     assert_program_const_error("const g = [1]; func main() { g = [3]; return 0; }");
-    assert_program_const_error("const g = [1]; func main() { var a = g; a[0] = 3; return 0; }");
+    assert_eq!(
+        program_int("const g = [1]; func main() { var a = g; a[0] = 3; return g[0]; }"),
+        3
+    );
+    assert_program_const_error("const g = freeze([1]); func main() { g = [3]; return 0; }");
+    common::assert_program_error(
+        "const g = freeze([1]); func main() { var a = g; a[0] = 3; return 0; }",
+        &common::frozen("vector"),
+    );
 }
 
 #[test]

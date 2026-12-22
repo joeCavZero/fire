@@ -623,6 +623,7 @@ impl FireUnit {
         let ptr = env.create_heap_value(FireValue::Box(FireBox::Function(
             FireFunction::new_native(function),
         )));
+        let ptr = env.create_heap_value(FireValue::Cell(FireCell::Reference(ptr)));
 
         self.insert_global(name_ptr, FireBinded::Mutable(ptr));
 
@@ -661,6 +662,7 @@ impl FireUnit {
         let ptr = env.create_heap_value(FireValue::Box(FireBox::Operation(
             FireOperation::new_native(operation),
         )));
+        let ptr = env.create_heap_value(FireValue::Cell(FireCell::Reference(ptr)));
 
         self.insert_global(name_ptr, FireBinded::Mutable(ptr));
 
@@ -723,8 +725,9 @@ impl FireUnit {
     ) -> Result<(), FireError> {
         let name_ptr = env.ensure_pooled_name_ptr(name.to_string());
         let module_ptr = unit.create_module_heap(env);
+        let ptr = env.create_heap_value(FireValue::Cell(FireCell::Reference(module_ptr)));
 
-        self.insert_global(name_ptr, FireBinded::Mutable(module_ptr));
+        self.insert_global(name_ptr, FireBinded::Mutable(ptr));
 
         Ok(())
     }
@@ -750,7 +753,15 @@ impl FireUnit {
         value: FireValue,
     ) -> Result<(), FireError> {
         let name_ptr = env.ensure_pooled_name_ptr(name.to_string());
-        let ptr = env.create_heap_value(value);
+        let ptr = match value {
+            FireValue::Cell(_) => env.create_heap_value(value),
+            // The storage of a global that can be reassigned is separate from
+            // the value, which other references may share.
+            FireValue::Box(_) => {
+                let ptr = env.create_heap_value(value);
+                env.create_heap_value(FireValue::Cell(FireCell::Reference(ptr)))
+            }
+        };
 
         self.insert_global(name_ptr, FireBinded::Mutable(ptr));
 

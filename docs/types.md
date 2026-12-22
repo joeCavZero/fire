@@ -13,8 +13,12 @@ var t = vec;                  // a type value
 ```
 
 - `x as vec` and `x as map` only check the kind and return **the same value**:
-  no copy, no conversion of items, and a `const` stays `const`. Anything else
+  no copy, no conversion of items, and a frozen value is still frozen.
+  Anything else
   (`{} as vec`, `"abc" as vec`, `[1] as map`) fails with `InvalidConversion`.
+- `o as P`, for an object `o`, may give a new object. A new object is not
+  frozen even when `o` is, but its fields hold the same values as those of `o`,
+  so the ones that were frozen still are.
 - `vec` and `map` are keywords, like `int` and `func`.
 - `T[]` (`int[]`, `Point[]`, `int[][]`) and `map(K, V)` are not types. Writing
   them is a syntax error that points to `vec` / `map`.

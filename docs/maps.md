@@ -72,11 +72,13 @@ inserting it again moves it to the end.
 order; inserting or removing keys during the loop is an error. See
 [for_each.md](for_each.md).
 
-## Const
+## Const and frozen maps
 
-`const` is deep for maps too: `const m = {...};` rejects `m[k] = v`,
-`m.remove(k)` and changes to values reached through it (`m["v"][0] = 1`). A
-method that comes from an access hook receives the map as const too.
+`const m = {...};` only prevents `m = ...`: entries can still be set and
+removed. A map frozen by the host rejects `m[k] = v`, `m[k] += v`, `m[k]++`
+and `m.remove(k)` (even when `k` is not in the map) with "cannot modify a
+frozen map", through any reference. Freezing is deep, so
+`m["v"][0] = 1` fails too. See [assignment.md](assignment.md).
 
 ## References
 

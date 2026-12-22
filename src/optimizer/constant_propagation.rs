@@ -288,7 +288,10 @@ pub fn can_propagate_literal(literal: &FireLiteral) -> bool {
         FireLiteral::Float64(_) => true,
 
         FireLiteral::Bool(_) => true,
-        FireLiteral::String(_) => true,
+
+        // A string is a value that can change in place (`s[0] = "x"`) and that
+        // names share: each use of the name must reach the same one.
+        FireLiteral::String(_) => false,
 
         FireLiteral::Type(_) => false,
         FireLiteral::Function(_) => false,

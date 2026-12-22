@@ -2,6 +2,8 @@
 //! methods `has`, `remove`, `len` and `keys`, insertion order, key rules, the
 //! opaque `map` type, and objects that only come from a type construction.
 
+mod common;
+
 use fire::core::*;
 use fire::lexer::*;
 use fire::parser::*;
@@ -304,28 +306,41 @@ fn methods_work_on_maps_passed_around() {
 // ---------------------------------------------------------------- const
 
 #[test]
-fn const_maps_are_deeply_constant() {
-    assert_runtime_error(
-        r#"const m = {"a" = 1}; m["a"] = 2; return 0;"#,
-        "CannotMutateImmutable",
-    );
-    assert_runtime_error(
-        r#"const m = {"a" = 1}; m["b"] = 2; return 0;"#,
-        "CannotMutateImmutable",
-    );
-    assert_runtime_error(
-        r#"const m = {"a" = 1}; m.remove("a"); return 0;"#,
-        "CannotMutateImmutable",
-    );
-    assert_runtime_error(
-        r#"const m = {"v" = [1]}; m["v"][0] = 2; return 0;"#,
-        "CannotMutateImmutable",
-    );
+fn const_maps_only_protect_the_name() {
+    assert_runtime_error("const m = {}; m = {}; return 0;", "it is declared const");
+    for (write, expected) in [
+        (r#"m["a"] = 2; return m["a"];"#, 2),
+        (r#"m["b"] = 2; return m.len();"#, 3),
+        (r#"m.remove("a"); return m.len();"#, 1),
+        (r#"m["v"][0] = 2; return m["v"][0];"#, 2),
+    ] {
+        let body = format!(r#"const m = {{"a" = 1, "v" = [1]}}; {}"#, write);
+        assert_eq!(run_int(&body), expected, "{}", body);
+    }
     assert_eq!(
         run_int(r#"const m = {"a" = 1}; return m["a"] + m.len();"#),
         2
     );
     assert!(run_bool(r#"const m = {"a" = 1}; return m.has("a");"#));
+}
+
+#[test]
+fn frozen_maps_are_deeply_constant() {
+    for (write, kind) in [
+        (r#"m["a"] = 2;"#, "map"),
+        (r#"m["b"] = 2;"#, "map"),
+        (r#"m.remove("a");"#, "map"),
+        (r#"m["v"][0] = 2;"#, "vector"),
+    ] {
+        common::assert_frozen(
+            &format!(
+                r#"var m = freeze({{"a" = 1, "v" = [1]}}); {} return 0;"#,
+                write
+            ),
+            kind,
+        );
+    }
+    common::assert_int(r#"var m = freeze({"a" = 1}); return m["a"] + m.len();"#, 2);
 }
 
 // ---------------------------------------------------------------- objects
@@ -360,10 +375,14 @@ fn map_type_is_opaque() {
     );
     assert_runtime_error("var n = [1] as map; return 0;", "InvalidConversion");
     assert_runtime_error(r#"var n = "a" as map; return 0;"#, "InvalidConversion");
-    // A const map stays const through `as`.
-    assert_runtime_error(
-        r#"const m = {"a" = 1}; var n = m as map; n["a"] = 2; return 0;"#,
-        "CannotMutateImmutable",
+    // The same map, whatever the name is declared as, frozen or not.
+    assert_eq!(
+        run_int(r#"const m = {"a" = 1}; var n = m as map; n["a"] = 2; return m["a"];"#),
+        2
+    );
+    common::assert_frozen(
+        r#"const m = freeze({"a" = 1}); var n = m as map; n["a"] = 2; return 0;"#,
+        "map",
     );
 }
 

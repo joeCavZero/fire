@@ -189,8 +189,6 @@ pub fn generate_local_function_declaration(
                 declaration.position.clone(),
             );
 
-            generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
-
             let local = context.create_local(declaration.value.name.value.clone());
 
             if immutable {

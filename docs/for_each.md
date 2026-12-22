@@ -51,14 +51,16 @@ Maps are walked in insertion order.
 
 ## Loop variables
 
-The loop variables are `const` in the body: `v = 2;` is an error. Each
-iteration binds them again.
+The loop variables are `const` in the body: `v = 2;` is an error, but the item
+itself can be changed (`for each p in points { p.x = 1; }`). Each iteration
+binds them again.
 
 - Scalars (`int`, `f32`, `bool`, ...) arrive as copies.
 - Strings, vectors, maps and objects arrive as references to the stored value.
-  `const` is deep, so the body cannot write through them either (`xs[0] = 1;`
-  fails when `xs` is a loop variable). Write through the container instead:
-  `for each i, x in rows { rows[i][0] = 1; }`.
+  Changing one changes the item of the container, unless the item is frozen
+  (see [assignment.md](assignment.md)).
+- To replace an item, write through the container:
+  `for each i, x in xs { xs[i] = x * 2; }`.
 - The loop variables live in the loop's own scope: they shadow outer names and
   do not exist after the loop.
 

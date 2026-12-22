@@ -1,7 +1,9 @@
-//! Const module members are immutable (deeply), like `const mod`; var members
-//! stay mutable. A type construction `T:{...}` only sets fields that `T`
+//! Const module members cannot be reassigned, var members can; what a member
+//! holds can change either way, unless it is frozen. A type construction `T:{...}` only sets fields that `T`
 //! declares, each once; its names are field names, while in a map literal
 //! `{k = 1}` the key is the value of `k`.
+
+mod common;
 
 use fire::core::*;
 use fire::lexer::*;
@@ -77,20 +79,33 @@ fn const_member_cannot_be_reassigned() {
 }
 
 #[test]
-fn const_member_is_deeply_immutable() {
-    assert_runtime_error("mod m { const v = [1]; } m:v[0] = 5; return 0;", IMMUTABLE);
-    assert_runtime_error(
-        r#"mod m { const d = {"a" = 1}; } m:d["a"] = 2; return 0;"#,
-        IMMUTABLE,
-    );
-    assert_runtime_error(
-        r#"mod m { const d = {"a" = 1}; } m:d.remove("a"); return 0;"#,
-        IMMUTABLE,
-    );
-    assert_runtime_error(
-        "type P { var x: int; } mod m { const p = P:{x = 1}; } m:p.x = 2; return 0;",
-        IMMUTABLE,
-    );
+fn the_content_of_a_const_member_is_mutable() {
+    for (member, write, read, kind) in [
+        ("[1]", "m:x[0] = 5;", "m:x[0]", "vector"),
+        (r#"{"a" = 1}"#, r#"m:x["a"] = 5;"#, r#"m:x["a"]"#, "map"),
+        (
+            r#"{"a" = 1}"#,
+            r#"m:x.remove("a");"#,
+            "m:x.len() + 5",
+            "map",
+        ),
+        ("P:{x = 1}", "m:x.x = 5;", "m:x.x", "object"),
+    ] {
+        let point = "type P { var x: int; }";
+        let body = format!(
+            "{} mod m {{ const x = {}; }} {} return {};",
+            point, member, write, read
+        );
+        assert_eq!(run_int(&body), 5, "{}", body);
+
+        common::assert_frozen(
+            &format!(
+                "{} mod m {{ const x = freeze({}); }} {} return 0;",
+                point, member, write
+            ),
+            kind,
+        );
+    }
 }
 
 #[test]
@@ -103,9 +118,13 @@ fn other_const_member_kinds() {
         "mod m { const mod inner { var y = 1; } } m:inner = 2; return 0;",
         IMMUTABLE,
     );
-    // Members of a const inner module are const too.
+    // The members of a const inner module follow their own declaration.
+    assert_eq!(
+        run_int("mod m { const mod inner { var y = 1; } } m:inner:y = 2; return m:inner:y;"),
+        2
+    );
     assert_runtime_error(
-        "mod m { const mod inner { var y = 1; } } m:inner:y = 2; return 0;",
+        "mod m { mod inner { const y = 1; } } m:inner:y = 2; return 0;",
         IMMUTABLE,
     );
 }
@@ -140,18 +159,30 @@ fn module_literals_follow_the_same_rules() {
         "var m = mod { const x = 1; }; m:x = 5; return 0;",
         IMMUTABLE,
     );
-    assert_runtime_error(
-        "var m = mod { const v = [1]; }; m:v[0] = 5; return 0;",
-        IMMUTABLE,
+    assert_eq!(
+        run_int("var m = mod { const v = [1]; }; m:v[0] = 5; return m:v[0];"),
+        5
+    );
+    common::assert_frozen(
+        "var m = mod { const v = freeze([1]); }; m:v[0] = 5; return 0;",
+        "vector",
     );
     assert_eq!(
         run_int("var m = mod { var x = 1; }; m:x = 5; return m:x;"),
         5
     );
-    // A const module is immutable as a whole.
+    // A const module: the name is const, the members are what they declare.
+    assert_eq!(
+        run_int("const m = mod { var x = 1; }; m:x = 5; return m:x;"),
+        5
+    );
     assert_runtime_error(
-        "const m = mod { var x = 1; }; m:x = 5; return 0;",
+        "const m = mod { const x = 1; }; m:x = 5; return 0;",
         IMMUTABLE,
+    );
+    assert_runtime_error(
+        "const m = mod { var x = 1; }; m = 5; return 0;",
+        "it is declared const",
     );
 }
 
@@ -168,14 +199,15 @@ fn const_member_in_program_mode() {
         Ok(value) => panic!("expected an error, got {:?}", value),
     }
 
-    let deep = run_program(
+    common::assert_program_int(
         "mod m { const v = [1]; }
-         func main() { m:v[0] = 5; return 0; }",
+         func main() { m:v[0] = 5; return m:v[0]; }",
+        5,
     );
-    assert!(
-        matches!(&deep, Err(e) if format!("{}", e).contains(IMMUTABLE)),
-        "{:?}",
-        deep
+    common::assert_program_error(
+        "mod m { const v = freeze([1]); }
+         func main() { m:v[0] = 5; return 0; }",
+        &common::frozen("vector"),
     );
 
     match run_program(

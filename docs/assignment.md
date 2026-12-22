@@ -59,8 +59,8 @@ for (var i = 0; i < n; i++) { }
 ```
 
 - `x++;` and `x--;` are statements, sugar for `x += 1;` and `x -= 1;`. They
-  accept the same targets as assignment, so they respect `const` (including
-  deep const) and go through the host's custom add / subtract hooks, like
+  accept the same targets as assignment, so they respect `const` and
+  frozen values, and go through the host's custom add / subtract hooks, like
   `+=` / `-=`.
 - Postfix only, and only as a statement or as a `for` step.
 - `++` and `--` are always a single token. These are syntax errors, each with
@@ -139,56 +139,59 @@ while i < n { const step = i; i++; }             // fine
   use `StoreLocal`. Assignment to a const local is rejected when the code is
   compiled ("cannot assign to 'c': it is declared const").
 
-## Bindings and read-only values
+## Const names and frozen values
 
-Two separate things decide what can change:
+Two independent things decide what can change.
 
-1. **The binding** (the name). Whether a name can be reassigned is decided only
-   by how it was declared. `var`, `x as y;` and function parameters can always
-   be reassigned; `const`, `x as const y;` and `for each` variables never can.
-   The value a name was initialized with does not matter.
-2. **The value it refers to.** A container (vector, map, object, module)
-   reached through a `const` is read only, deeply. That mark travels with the
-   reference, so any binding holding it, `var` or parameter, still cannot
-   change the container.
+**`const` protects a name.** A variable, global, module member or type field
+declared `const` cannot be reassigned (`=`, `+=`, `++`, ...). `x as const y;`
+and the variables of `for each` are const too; `var`, `x as y;` and function
+parameters can always be reassigned. `const` says nothing about the value,
+which can still change:
 
 ```fire
-mod m { const x = 1; }
-var a = m:x;  a = 3;            // fine: a copy of the number, in a var
-
 const v = [1];
-var b = v[0]; b = 3;            // fine
-var c = v;    c = [2];          // fine: c now holds another vector
-var d = v;    d[0] = 1;         // error: d refers to the const vector
+v[0] = 2;                       // fine
+v = [3];                        // error: v is const
 
-func f(p) { p = 3; }            // fine for any argument, f(m:x) included
-func g(p) { p[0] = 1; }         // g(v) is an error: v is read only
+var a = v;                      // the same vector
+a[0] = 5;                       // fine: v[0] is 5 too
+a = [9];                        // fine: a now holds another vector
 
-const k = 1;  k = 2;            // error: k is const
+type P { const id = 1; const tags = []; }
+var p = P:{};
+p.id = 2;                       // error: const field
 ```
 
-The mark also stays when the reference is stored in a mutable container (an
-item of a vector or map, a field of an object or type, a member of a module)
-and read back. It belongs to the stored value, not to the place that holds it,
-so that place can still be given another value:
+Reading, storing, passing, spreading or returning a value never makes it
+const, and does not remember that it came from a const name. Numbers, bools
+and `nil` are copied; everything else is shared by reference, by locals and
+globals alike (`const c = [[1]]; var g = c;` is one vector with two names).
+
+**Freezing protects a value.** A vector, map or object can be frozen by the
+host: the language has no syntax or method for it, so how Fire code asks for
+it is up to the ecosystem (see [embedding.md](embedding.md)). Any change to a
+frozen value is an error, whichever name, item or field leads to it:
 
 ```fire
-const c = [[1]];
-var w = [c[0]];
-w[0][0] = 9;                    // error: w[0] refers to a value of c
-w[0] = 5;                       // fine: only replaces the item of w
-
-o.x = c[0];                     // o is a mutable object
-o.x[0] = 9;                     // error
-o.x = 5;                        // fine: x is not declared const
-
-func g(all...) { all[0][0] = 9; }   // g(c[0]) and g(c...) are errors
+// `freeze` stands for a function given by the host.
+var f = freeze([[1], 2]);
+f[1] = 3;                       // error: cannot modify a frozen vector
+f[0][0]++;                      // error: freezing is deep
+var w = [f[0]];
+w[0][0] = 9;                    // error: still the frozen vector
+w[0] = 5;                       // fine: w is not frozen
+f = [7];                        // fine: f is a var, it now holds another vector
 ```
 
-A field or member declared `const` is different: the place itself can never be
-reassigned, and the container it holds is read only.
+| Declaration             | `x = ...` | `x[0] = ...` |
+|-------------------------|-----------|--------------|
+| `var x = [1];`          | yes       | yes          |
+| `const x = [1];`        | no        | yes          |
+| `var x = freeze([1]);`  | yes       | no           |
+| `const x = freeze([1]);`| no        | no           |
 
-Scalars (numbers, bools, nil) are always copied into the new binding, so a
-copy is never read only. Fields of a const object and keys of a const map
-work the same way: `var a = o.x; a = 5;` is fine, `var b = o; b.x = 2;` is not.
-
+- Freezing is deep through vectors, maps and objects. It does not enter types,
+  modules, functions or threads, and there is no way to undo it.
+- Strings are not frozen, not even inside a frozen vector: `f[0][0] = "x"`
+  works when `f[0]` is a string, because it changes the string and not `f`.

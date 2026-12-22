@@ -265,6 +265,7 @@ fn flatten(
         | FireError::DivisionByZero(message)
         | FireError::NoImplicitConversion(message)
         | FireError::UnsupportedOperation(message)
+        | FireError::FrozenValue(message)
         | FireError::NumericOverflow(message)
         | FireError::UsedBeforeInitialized(message)
         | FireError::CannotIndexValue(message)

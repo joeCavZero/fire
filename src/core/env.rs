@@ -13,7 +13,6 @@ use crate::core::garbage_collector::*;
 use crate::core::position::*;
 use crate::core::runtime::*;
 use crate::core::thread::*;
-use crate::core::typing::*;
 use crate::core::unit::*;
 use crate::core::utils::*;
 use crate::core::value::*;
@@ -35,11 +34,6 @@ pub struct FireEnv {
     /// Program-mode `var` / `const` globals whose initializer has not run yet,
     /// with their names: reading one is an error instead of a silent nil.
     uninitialized_globals: HashMap<FireHeapPtr, String>,
-    /// Fields and members (of the object, type or module at each pointer) that
-    /// can be reassigned although the cell they hold is `Immutable`: it is the
-    /// stored reference that is read only, not the field. An `Immutable` cell
-    /// that is not listed here is a field declared const.
-    read_only_values: HashMap<FireHeapPtr, HashSet<FireNamePoolPtr>>,
 }
 
 impl FireEnv {
@@ -54,59 +48,7 @@ impl FireEnv {
             custom_access_cache: HashMap::new(),
             map_methods: HashMap::new(),
             uninitialized_globals: HashMap::new(),
-            read_only_values: HashMap::new(),
         }
-    }
-
-    /// Whether the field or member `name` of the object, type or module at
-    /// `ptr` was declared const, so it cannot be reassigned.
-    pub fn is_const_field(&self, ptr: FireHeapPtr, name: FireNamePoolPtr) -> bool {
-        let cell = match self.get_heap(ptr) {
-            Some(FireValue::Box(FireBox::Object(object))) => object.fields.get(&name),
-            Some(FireValue::Box(FireBox::Type(FireType::Custom(custom)))) => {
-                custom.fields.get(&name)
-            }
-            Some(FireValue::Box(FireBox::Module(module))) => module.members.get(&name),
-            _ => None,
-        };
-
-        matches!(cell, Some(FireBinded::Immutable(_)))
-            && !self
-                .read_only_values
-                .get(&ptr)
-                .is_some_and(|names| names.contains(&name))
-    }
-
-    /// Records whether the field `name` of the value at `ptr` is an ordinary
-    /// field that currently holds a read-only reference.
-    pub fn set_read_only_value(&mut self, ptr: FireHeapPtr, name: FireNamePoolPtr, value: bool) {
-        if value {
-            self.read_only_values.entry(ptr).or_default().insert(name);
-        } else if let Some(names) = self.read_only_values.get_mut(&ptr) {
-            names.remove(&name);
-        }
-    }
-
-    /// The fields recorded by `set_read_only_value` for the value at `ptr`.
-    pub fn read_only_values(&self, ptr: FireHeapPtr) -> HashSet<FireNamePoolPtr> {
-        self.read_only_values.get(&ptr).cloned().unwrap_or_default()
-    }
-
-    /// Replaces the record of the value at `ptr`; used when its fields are
-    /// copied from another value.
-    pub fn replace_read_only_values(&mut self, ptr: FireHeapPtr, names: HashSet<FireNamePoolPtr>) {
-        if names.is_empty() {
-            self.read_only_values.remove(&ptr);
-        } else {
-            self.read_only_values.insert(ptr, names);
-        }
-    }
-
-    /// Forgets the records of values that are no longer in the heap.
-    pub fn drop_dead_read_only_values(&mut self) {
-        let heap = &self.heap;
-        self.read_only_values
-            .retain(|ptr, _| heap.contains_key(ptr));
     }
 
     /// Marks the global at `ptr` (named `name`) as not initialized yet.
@@ -266,9 +208,14 @@ impl FireEnv {
     ) -> Result<FireBindedCell, FireError> {
         let name_ptr = self.ensure_pooled_name_ptr(name.to_string());
 
-        let function_ptr = match unit.get_global(name_ptr) {
-            Some(value) => *value.value(),
+        let global = match unit.get_global(name_ptr) {
+            Some(value) => FireCell::Reference(*value.value()),
             None => return Err(FireError::NameNotFound(name_ptr)),
+        };
+
+        let function_ptr = match self.resolve_cell(&global) {
+            FireCell::Reference(ptr) => ptr,
+            _ => return Err(FireError::ExpectedFunction),
         };
 
         match self.get_heap(function_ptr) {
@@ -524,6 +471,8 @@ impl FireEnv {
         }
     }
 
+    /// Direct access to the value at `value`. It does **not** check whether the
+    /// value is frozen: use `modify_heap` to change vectors, maps and objects.
     pub fn get_heap_mut(&mut self, value: FireHeapPtr) -> Option<&mut FireValue> {
         match self.heap.get_mut(&value) {
             Some(v) => Some(&mut v.value),
@@ -531,7 +480,99 @@ impl FireEnv {
         }
     }
 
+    /// The value a cell stands for: a reference to a heap value that is itself
+    /// a cell (the storage of a global, or a member that shares it) is replaced
+    /// by that cell.
+    pub fn resolve_cell(&self, cell: &FireCell) -> FireCell {
+        let mut cell = cell;
+
+        while let FireCell::Reference(ptr) = cell {
+            match self.get_heap(*ptr) {
+                Some(FireValue::Cell(next)) => cell = next,
+                _ => break,
+            }
+        }
+
+        cell.clone()
+    }
+
+    /// The value at `ptr`, to change it: like `get_heap_mut`, but a frozen
+    /// value is refused with `FireError::FrozenValue`. This is what a native
+    /// function should use.
+    pub fn modify_heap(&mut self, ptr: FireHeapPtr) -> Result<&mut FireValue, FireError> {
+        let ptr = match self.resolve_cell(&FireCell::Reference(ptr)) {
+            FireCell::Reference(ptr) => ptr,
+            _ => ptr,
+        };
+
+        match self.heap.get_mut(&ptr) {
+            Some(slot) if slot.is_frozen() => Err(FireError::FrozenValue(format!(
+                "cannot modify a frozen {}",
+                value_kind_name(&slot.value)
+            ))),
+            Some(slot) => Ok(&mut slot.value),
+            None => Err(FireError::HeapValueNotFound(ptr)),
+        }
+    }
+
+    /// Freezes the vector, map or object `cell` refers to, and every vector,
+    /// map and object reached through its items and fields. From then on any
+    /// change to them is an error, through every reference. It does not enter
+    /// types, modules, functions, operations or threads; it does nothing to
+    /// scalars and strings, or to what is already frozen. A frozen value can
+    /// never be changed back.
+    pub fn freeze(&mut self, cell: &FireCell) -> Result<(), FireError> {
+        let mut pending = vec![cell.clone()];
+
+        while let Some(cell) = pending.pop() {
+            let ptr = match self.resolve_cell(&cell) {
+                FireCell::Reference(ptr) => ptr,
+                _ => continue,
+            };
+
+            let slot = match self.heap.get_mut(&ptr) {
+                Some(slot) => slot,
+                None => return Err(FireError::HeapValueNotFound(ptr)),
+            };
+
+            // Also what ends the walk of a cycle.
+            if slot.is_frozen() {
+                continue;
+            }
+
+            match &slot.value {
+                FireValue::Box(FireBox::Vector(vector)) => {
+                    pending.extend(vector.values.iter().map(|item| item.value().clone()));
+                }
+                FireValue::Box(FireBox::Map(map)) => {
+                    pending.extend(map.values().map(|item| item.value().clone()));
+                }
+                FireValue::Box(FireBox::Object(object)) => {
+                    pending.extend(object.fields.values().map(|item| item.value().clone()));
+                }
+                _ => continue,
+            }
+
+            slot.freeze();
+        }
+
+        Ok(())
+    }
+
+    /// Whether `cell` refers to a frozen vector, map or object.
+    pub fn is_frozen(&self, cell: &FireCell) -> bool {
+        match self.resolve_cell(cell) {
+            FireCell::Reference(ptr) => self.heap.get(&ptr).is_some_and(|slot| slot.is_frozen()),
+            _ => false,
+        }
+    }
+
+    /// Replaces the value at `heap`, unless it is frozen.
     pub fn assign_heap(&mut self, heap: FireHeapPtr, value: FireValue) -> Result<(), FireError> {
+        if self.heap.get(&heap).is_some_and(|slot| slot.is_frozen()) {
+            return self.modify_heap(heap).map(|_| ());
+        }
+
         match self.get_heap_mut(heap) {
             Some(heap_value) => {
                 *heap_value = value;
@@ -550,6 +591,10 @@ impl FireEnv {
         params: Vec<FireBindedCell>,
         state: FireThreadState,
     ) -> FireHeapPtr {
+        let params = params
+            .iter()
+            .map(|param| FireBinded::Mutable(self.resolve_cell(param.value())))
+            .collect();
         let t = FireValue::Box(FireBox::Thread(FireThread::new(
             procedure, base, params, state,
         )));
@@ -558,7 +603,30 @@ impl FireEnv {
         tptr
     }
 
+    /// Pushes a value. Whatever place it was read from, the stack only holds
+    /// the plain value: const belongs to names, fields and members, and a
+    /// reference to the storage of a global is replaced by the global's value.
     pub fn push_thread_binded_stated_cell(
+        &mut self,
+        thread: FireHeapPtr,
+        cell: FireBindedCell,
+    ) -> Result<(), FireError> {
+        let cell = FireBinded::Mutable(self.resolve_cell(cell.value()));
+
+        self.push_thread_cell(thread, cell)
+    }
+
+    /// Pushes a reference to the storage of a global, to assign it
+    /// (`StoreHeap`).
+    pub fn push_thread_global_storage(
+        &mut self,
+        thread: FireHeapPtr,
+        ptr: FireHeapPtr,
+    ) -> Result<(), FireError> {
+        self.push_thread_cell(thread, FireBinded::Mutable(FireCell::Reference(ptr)))
+    }
+
+    fn push_thread_cell(
         &mut self,
         thread: FireHeapPtr,
         cell: FireBindedCell,
@@ -702,17 +770,10 @@ impl FireEnv {
 
                 match base.checked_add(local) {
                     Some(index) => match thread.stack.get_mut(index) {
-                        Some(cell) => match cell {
-                            FireBinded::Mutable(_) => {
-                                *cell = value;
-                                Ok(())
-                            }
-
-                            FireBinded::Immutable(_) => {
-                                *cell = value;
-                                Ok(())
-                            }
-                        },
+                        Some(cell) => {
+                            *cell = value;
+                            Ok(())
+                        }
                         None => Err(FireError::LocalNotFound(local)),
                     },
 

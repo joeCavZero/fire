@@ -536,17 +536,6 @@ pub fn generate_identifier(
                 identifier.position.clone(),
             );
 
-            match &value {
-                FireBinded::Immutable(_) => {
-                    context.push_positioned_instruction(
-                        FireInstruction::MakeImmutable,
-                        identifier.position.clone(),
-                    );
-                }
-
-                FireBinded::Mutable(_) => {}
-            }
-
             Ok(())
         }
 
@@ -596,8 +585,6 @@ pub fn generate_local_variable(
             Ok(()) => {}
             Err(e) => return Err(e),
         }
-
-        generate_make_immutable_if_needed(context, immutable, variables.position.clone());
     }
 
     let mut locals = Vec::new();
@@ -693,9 +680,6 @@ pub fn generate_value_sources<'a>(
     Ok(sources)
 }
 
-/// `var a, b = x, y;` / `const a, b = x, y;` inside a module body. Expects
-/// the module on top of the stack and leaves it there; sets one member per
-/// name. Const members are made immutable (deeply, like any const).
 /// Stores the initial value of a field declared in a `type` body. Whether the
 /// field is const comes from its declaration, not from the value it gets.
 pub fn field_declaration_instruction(name: FireNamePoolPtr, immutable: bool) -> FireInstruction {
@@ -715,6 +699,9 @@ pub fn member_declaration_instruction(name: FireNamePoolPtr, immutable: bool) ->
     }
 }
 
+/// `var a, b = x, y;` / `const a, b = x, y;` inside a module body. Expects
+/// the module on top of the stack and leaves it there; sets one member per
+/// name. A const member cannot be reassigned.
 pub fn generate_module_member_variables(
     env: &mut FireEnv,
     context: &mut FireGeneratorContext,
@@ -810,7 +797,6 @@ pub fn generate_structured_local_type_declaration(
             return Err(e);
         }
     };
-    generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
 
     let local = context.create_local(declaration.value.name.value.clone());
     if immutable {
@@ -1448,7 +1434,6 @@ pub fn generate_local_module_declaration(
             member_pos,
         );
     }
-    generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
     let local = context.create_local(declaration.value.name.value.clone());
     if immutable {
         context.mark_local_const(declaration.value.name.value.clone());

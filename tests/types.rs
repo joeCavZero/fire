@@ -4,6 +4,8 @@
 //! unions (`A|B`) are only written in type hints, which have no runtime
 //! effect. `T[]` and `map(K, V)` are not types.
 
+mod common;
+
 use fire::core::*;
 use fire::lexer::*;
 use fire::parser::*;
@@ -348,10 +350,14 @@ fn wrong_kind_is_invalid_conversion() {
 }
 
 #[test]
-fn as_keeps_const() {
-    assert_runtime_error(
-        "const v = [1]; var w = v as vec; w[0] = 2; return 0;",
-        "CannotMutateImmutable",
+fn as_returns_the_same_value() {
+    assert_eq!(
+        run_int("const v = [1]; var w = v as vec; w[0] = 2; return v[0];"),
+        2
+    );
+    common::assert_frozen(
+        "const v = freeze([1]); var w = v as vec; w[0] = 2; return 0;",
+        "vector",
     );
 }
 

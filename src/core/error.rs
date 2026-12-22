@@ -70,7 +70,12 @@ pub enum FireError {
     // ======================
     CannotAssignImmutable,
 
+    /// An assignment to a field or member declared const.
     CannotMutateImmutable,
+
+    /// A change to a frozen vector, map or object (`FireEnv::freeze`). The
+    /// message names the kind: "cannot modify a frozen vector".
+    FrozenValue(String),
 
     CannotReadUninitialized,
 
@@ -306,6 +311,16 @@ impl FireError {
             Self::Diagnostic(diagnostic) => std::slice::from_ref(diagnostic),
             Self::Diagnostics(diagnostics) => diagnostics,
             _ => &[],
+        }
+    }
+
+    /// Whether this error, or one it wraps, is a change to a frozen value.
+    pub fn is_frozen_value(&self) -> bool {
+        match self {
+            Self::FrozenValue(_) => true,
+            Self::Stack(errors) => errors.iter().any(Self::is_frozen_value),
+            Self::PositionedError { error, .. } | Self::Raised(error) => error.is_frozen_value(),
+            _ => false,
         }
     }
 

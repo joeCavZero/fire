@@ -1,5 +1,7 @@
 //! `for each v in xs { }` and `for each i, v in xs { }` over vectors and maps.
 
+mod common;
+
 use fire::core::*;
 use fire::lexer::*;
 use fire::parser::*;
@@ -40,21 +42,23 @@ fn unit_with_vector_functions(env: &mut FireEnv) -> FireUnit {
         };
 
         match ctx.get_arg_value_mut(0) {
-            Some(FireBinded::Mutable(FireValue::Box(FireBox::Vector(vector)))) => {
+            Ok(FireValue::Box(FireBox::Vector(vector))) => {
                 vector.push(value);
                 Ok(FireBinded::Mutable(FireCell::Nil))
             }
-            _ => Err(FireError::ExpectedVector),
+            Ok(_) => Err(FireError::ExpectedVector),
+            Err(e) => Err(e),
         }
     })
     .expect("push");
 
     unit.register_immutable_native_function(env, "pop", |ctx| match ctx.get_arg_value_mut(0) {
-        Some(FireBinded::Mutable(FireValue::Box(FireBox::Vector(vector)))) => {
+        Ok(FireValue::Box(FireBox::Vector(vector))) => {
             vector.values.pop();
             Ok(FireBinded::Mutable(FireCell::Nil))
         }
-        _ => Err(FireError::ExpectedVector),
+        Ok(_) => Err(FireError::ExpectedVector),
+        Err(e) => Err(e),
     })
     .expect("pop");
 
@@ -336,10 +340,21 @@ fn scalars_are_copies_and_containers_are_references() {
         ),
         50
     );
-    // Like any const, the reference is deep: the body cannot write through it.
-    assert_runtime_error(
-        "var outer = [[1]]; for each xs in outer { xs[0] = 2; } return 0;",
-        "CannotMutateImmutable",
+    // The variable is const, the item is not: the body can change it.
+    assert_eq!(
+        run_int("var outer = [[1]]; for each xs in outer { xs[0] = 2; } return outer[0][0];"),
+        2
+    );
+    assert_eq!(
+        run_int(
+            "type P { var x; } var objs = [P:{x = 5}, P:{x = 6}];
+             for each v in objs { v.x = 1; v.x++; } return objs[0].x * 10 + objs[1].x;"
+        ),
+        22
+    );
+    common::assert_frozen(
+        "var outer = [freeze([1])]; for each xs in outer { xs[0] = 2; } return 0;",
+        "vector",
     );
 }
 
