@@ -73,8 +73,9 @@ pub enum FireError {
     /// An assignment to a field or member declared const.
     CannotMutateImmutable,
 
-    /// A change to a frozen vector, map or object (`FireEnv::freeze`). The
-    /// message names the kind: "cannot modify a frozen vector".
+    /// A change to a frozen vector, map or object (`FireEnv::freeze`), or to a
+    /// string. The message names the kind: "cannot modify a frozen vector",
+    /// "strings are immutable: build a new one with '..'".
     FrozenValue(String),
 
     CannotReadUninitialized,
@@ -314,7 +315,8 @@ impl FireError {
         }
     }
 
-    /// Whether this error, or one it wraps, is a change to a frozen value.
+    /// Whether this error, or one it wraps, is a change to a frozen value or a
+    /// string.
     pub fn is_frozen_value(&self) -> bool {
         match self {
             Self::FrozenValue(_) => true,

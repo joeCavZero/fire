@@ -497,20 +497,31 @@ impl FireEnv {
     }
 
     /// The value at `ptr`, to change it: like `get_heap_mut`, but a frozen
-    /// value is refused with `FireError::FrozenValue`. This is what a native
+    /// value or a string is refused with `FireError::FrozenValue`. This is what a native
     /// function should use.
     pub fn modify_heap(&mut self, ptr: FireHeapPtr) -> Result<&mut FireValue, FireError> {
+        let ptr = self.check_can_modify(ptr)?;
+
+        self.get_heap_mut(ptr)
+            .ok_or(FireError::HeapValueNotFound(ptr))
+    }
+
+    /// Fails like `modify_heap` when the value at `ptr` can no longer change;
+    /// otherwise gives the pointer of the value itself.
+    pub(crate) fn check_can_modify(&self, ptr: FireHeapPtr) -> Result<FireHeapPtr, FireError> {
         let ptr = match self.resolve_cell(&FireCell::Reference(ptr)) {
             FireCell::Reference(ptr) => ptr,
             _ => ptr,
         };
 
-        match self.heap.get_mut(&ptr) {
-            Some(slot) if slot.is_frozen() => Err(FireError::FrozenValue(format!(
-                "cannot modify a frozen {}",
-                value_kind_name(&slot.value)
-            ))),
-            Some(slot) => Ok(&mut slot.value),
+        match self.heap.get(&ptr) {
+            Some(slot) if slot.is_frozen() => Err(FireError::FrozenValue(match &slot.value {
+                FireValue::Box(FireBox::String(_)) => {
+                    "strings are immutable: build a new one with '..'".to_string()
+                }
+                value => format!("cannot modify a frozen {}", value_kind_name(value)),
+            })),
+            Some(_) => Ok(ptr),
             None => Err(FireError::HeapValueNotFound(ptr)),
         }
     }
@@ -519,7 +530,7 @@ impl FireEnv {
     /// map and object reached through its items and fields. From then on any
     /// change to them is an error, through every reference. It does not enter
     /// types, modules, functions, operations or threads; it does nothing to
-    /// scalars and strings, or to what is already frozen. A frozen value can
+    /// scalars, to strings (which never change) or to what is already frozen. A frozen value can
     /// never be changed back.
     pub fn freeze(&mut self, cell: &FireCell) -> Result<(), FireError> {
         let mut pending = vec![cell.clone()];
@@ -559,7 +570,8 @@ impl FireEnv {
         Ok(())
     }
 
-    /// Whether `cell` refers to a frozen vector, map or object.
+    /// Whether `cell` refers to a value that can no longer change: a frozen
+    /// vector, map or object, or any string.
     pub fn is_frozen(&self, cell: &FireCell) -> bool {
         match self.resolve_cell(cell) {
             FireCell::Reference(ptr) => self.heap.get(&ptr).is_some_and(|slot| slot.is_frozen()),
@@ -567,10 +579,10 @@ impl FireEnv {
         }
     }
 
-    /// Replaces the value at `heap`, unless it is frozen.
+    /// Replaces the value at `heap`, unless it is frozen or a string.
     pub fn assign_heap(&mut self, heap: FireHeapPtr, value: FireValue) -> Result<(), FireError> {
         if self.heap.get(&heap).is_some_and(|slot| slot.is_frozen()) {
-            return self.modify_heap(heap).map(|_| ());
+            return self.check_can_modify(heap).map(|_| ());
         }
 
         match self.get_heap_mut(heap) {

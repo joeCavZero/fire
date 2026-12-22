@@ -3686,6 +3686,20 @@ pub fn execute_instruction(
             }
         }
 
+        FireInstruction::CheckIndexTarget => {
+            match env.get_thread_latest_binded_stated_cell(thread, 0) {
+                Ok(cell) => match cell.value() {
+                    FireCell::Reference(ptr) => match env.check_can_modify(*ptr) {
+                        Ok(_) => {}
+                        Err(e) => return Err(e),
+                    },
+                    // Reading the index reports it.
+                    _ => {}
+                },
+                Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction))),
+            }
+        }
+
         FireInstruction::SetIndex => {
             match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
                 Ok(value_cell) => {
@@ -3730,49 +3744,11 @@ pub fn execute_instruction(
                                         }
                                     }
 
-                                    let string_replacement = match env.get_heap(object_ptr) {
-                                        Some(FireValue::Box(FireBox::String(_))) => {
-                                            match env
-                                                .get_value_from_cell(value_cell.value().clone())
-                                            {
-                                                Ok(FireValue::Box(FireBox::String(value))) => {
-                                                    if value.chars().count() != 1 {
-                                                        return Err(FireError::InvalidInstruction(
-                                                            instruction,
-                                                        ));
-                                                    }
-
-                                                    match value.chars().next() {
-                                                        Some(ch) => Some(ch),
-                                                        None => {
-                                                            return Err(
-                                                                FireError::InvalidInstruction(
-                                                                    instruction,
-                                                                ),
-                                                            );
-                                                        }
-                                                    }
-                                                }
-
-                                                Ok(_) => {
-                                                    return Err(FireError::InvalidInstruction(
-                                                        instruction,
-                                                    ));
-                                                }
-
-                                                Err(e) => {
-                                                    return Err(e.push(
-                                                        FireError::InvalidInstruction(instruction),
-                                                    ));
-                                                }
-                                            }
-                                        }
-
-                                        Some(_) => None,
-                                        None => {
-                                            return Err(FireError::HeapValueNotFound(object_ptr));
-                                        }
-                                    };
+                                    // Before the index and the value are looked at.
+                                    match env.check_can_modify(object_ptr) {
+                                        Ok(_) => {}
+                                        Err(e) => return Err(e),
+                                    }
 
                                     let vector_index = match &index_value {
                                         FireValue::Cell(FireCell::Int(v)) => {
@@ -3817,38 +3793,6 @@ pub fn execute_instruction(
                                             }
 
                                             vector.values[index] = value_cell;
-                                        }
-
-                                        Ok(FireValue::Box(FireBox::String(value))) => {
-                                            let index = match vector_index {
-                                                Some(index) => index,
-                                                None => {
-                                                    return Err(FireError::InvalidIndexTypeValue(
-                                                        index_value,
-                                                    ));
-                                                }
-                                            };
-
-                                            let mut chars: Vec<char> = value.chars().collect();
-
-                                            if index >= chars.len() {
-                                                return Err(FireError::IndexOutOfBounds {
-                                                    index,
-                                                    len: chars.len(),
-                                                });
-                                            }
-
-                                            let replacement_char = match string_replacement {
-                                                Some(ch) => ch,
-                                                None => {
-                                                    return Err(FireError::InvalidInstruction(
-                                                        instruction,
-                                                    ));
-                                                }
-                                            };
-
-                                            chars[index] = replacement_char;
-                                            *value = chars.into_iter().collect();
                                         }
 
                                         Ok(FireValue::Box(FireBox::Map(map))) => {

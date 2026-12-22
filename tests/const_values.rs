@@ -390,16 +390,15 @@ fn through_functions_and_returns() {
     );
 }
 
-/// A string changes in place, so a const string is one shared value too, not a
-/// text copied to each place its name is used.
+/// `tests/strings.rs` has the rest about strings.
 #[test]
-fn const_strings_are_values() {
+fn const_strings() {
     for body in [
-        r#"const s = "ab"; s[0] = "x"; return s == "xb";"#,
-        r#"const s = "ab"; var t = s; t[0] = "x"; return s == "xb";"#,
-        r#"const s = "ab"; const v = [s]; v[0][0] = "x"; return s == "xb";"#,
+        r#"const s = "ab"; s[0] = "x"; return 0;"#,
+        r#"const s = "ab"; var t = s; t[0] = "x"; return 0;"#,
+        r#"const s = "ab"; const v = [s]; v[0][0] = "x"; return 0;"#,
     ] {
-        assert!(matches!(run(body), Ok(FireCell::Bool(true))), "{}", body);
+        assert_error(body, STRING);
     }
     assert_const_name(r#"const s = "ab"; s = "x"; return 0;"#);
 }

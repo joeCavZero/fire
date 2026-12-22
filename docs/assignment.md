@@ -193,5 +193,4 @@ f = [7];                        // fine: f is a var, it now holds another vector
 
 - Freezing is deep through vectors, maps and objects. It does not enter types,
   modules, functions or threads, and there is no way to undo it.
-- Strings are not frozen, not even inside a frozen vector: `f[0][0] = "x"`
-  works when `f[0]` is a string, because it changes the string and not `f`.
+- Strings never change, frozen or not (see [operators.md](operators.md)).

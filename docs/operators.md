@@ -65,6 +65,17 @@ sides must be strings:
 1 .. 2;                 // error
 ```
 
+Strings are **immutable**. `s[i]` reads one character, as a new string;
+writing by index is an error, wherever the string is stored (`v[0][0] = "x"`
+too). Build another string and reassign the name instead:
+
+```fire
+var s = "ab";
+var t = s;
+s[0] = "x";             // error: strings are immutable: build a new one with '..'
+s = "x" .. s[1];        // fine: s is "xb", t is still "ab"
+```
+
 Custom operation hooks registered by the host (`FireUnit::register_custom_add`,
 `register_custom_concat`, ...; see [Embedding hooks](embedding.md)) still
 handle values the built-in operators do not support.

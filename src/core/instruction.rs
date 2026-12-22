@@ -59,6 +59,9 @@ pub enum FireInstruction {
 
     GetIndex,
     SetIndex,
+    /// Fails if the value on top of the stack is frozen or a string; leaves it
+    /// there. Runs before `x[i] += y` reads `x[i]`.
+    CheckIndexTarget,
 
     GetAttribute(FireNamePoolPtr),
     SetAttribute(FireNamePoolPtr),

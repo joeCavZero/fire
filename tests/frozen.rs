@@ -180,8 +180,10 @@ fn is_frozen() {
     assert_true("var v = freeze([[1]]); return is_frozen(v[0]);");
     assert_true("var v = [freeze([1])]; return !is_frozen(v) & is_frozen(v[0]);");
     assert_true(r#"return !is_frozen({}) & is_frozen(freeze({}));"#);
-    // Scalars and strings have no such state.
-    assert_true(r#"return !is_frozen(freeze(1)) & !is_frozen(freeze("a")) & !is_frozen(nil);"#);
+    // Scalars have no such state; a string never changes, frozen or not.
+    assert_true("return !is_frozen(freeze(1)) & !is_frozen(nil);");
+    assert_true(r#"return is_frozen("a") & is_frozen(freeze("a")) & is_frozen("a" .. "b");"#);
+    assert_true(r#"var v = ["a"]; return is_frozen(v[0]) & !is_frozen(v);"#);
     // Const is something else.
     assert_true("const v = [1]; return !is_frozen(v);");
 }
@@ -454,6 +456,7 @@ fn native_functions_cannot_change_a_frozen_value() {
         ("const v = [1]; return set(v);", 1),
         ("return set(freeze([1]));", 2),
         ("return set(freeze([[1]])[0]);", 2),
+        (r#"return set("a");"#, 2),
         ("return set(5);", 3),
         ("return set();", 3),
         ("return [1] into freeze([1]);", 12),

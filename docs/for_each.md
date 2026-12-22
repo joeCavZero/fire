@@ -57,7 +57,8 @@ binds them again.
 
 - Scalars (`int`, `f32`, `bool`, ...) arrive as copies.
 - Strings, vectors, maps and objects arrive as references to the stored value.
-  Changing one changes the item of the container, unless the item is frozen
+  Changing one changes the item of the container, unless the item is frozen or
+  a string, which never changes
   (see [assignment.md](assignment.md)).
 - To replace an item, write through the container:
   `for each i, x in xs { xs[i] = x * 2; }`.

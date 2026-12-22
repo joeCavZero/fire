@@ -7,6 +7,8 @@ use fire::core::*;
 
 pub const CONST_FIELD: &str = "CannotMutateImmutable";
 
+pub const STRING: &str = "strings are immutable: build a new one with '..'";
+
 pub fn frozen(kind: &str) -> String {
     format!("cannot modify a frozen {}", kind)
 }
@@ -65,7 +67,12 @@ pub fn check_error(source: &str, result: Result<FireCell, FireError>, needle: &s
         Err(e) => {
             let text = format!("{}", e);
             assert!(text.contains(needle), "{}: {}", source, text);
-            assert_eq!(e.is_frozen_value(), needle.contains("frozen"), "{}", source);
+            assert_eq!(
+                e.is_frozen_value(),
+                needle.contains("frozen") || needle == STRING,
+                "{}",
+                source
+            );
         }
     }
 }

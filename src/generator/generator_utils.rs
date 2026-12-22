@@ -1140,6 +1140,7 @@ pub fn generate_index_assignment(
 
     context.push_positioned_instruction(FireInstruction::BindLocal(index_local), pos.clone());
     context.push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
+    context.push_positioned_instruction(FireInstruction::CheckIndexTarget, pos.clone());
     context.push_positioned_instruction(FireInstruction::PushLocal(index_local), pos.clone());
 
     match operation {

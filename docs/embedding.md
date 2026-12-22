@@ -63,9 +63,11 @@ unit.register_immutable_native_function(env, "freeze", |ctx| {
   through the items and fields of vectors, maps and objects. It does not enter
   types, modules, functions, operations or threads. Freezing twice is fine, and
   so are cycles. It does nothing to scalars and strings. Nothing unfreezes.
-- `env.is_frozen(&cell)` tells whether the value itself is frozen.
+- `env.is_frozen(&cell)` tells whether the value itself can no longer change:
+  `true` for a frozen value and for every string, `false` for scalars.
 - To change a value, use one of these. They return `Result<&mut FireValue,
-  FireError>` and refuse a frozen value with `FireError::FrozenValue`:
+  FireError>` and refuse a frozen value or a string with
+  `FireError::FrozenValue`:
   - `ctx.get_arg_value_mut(i)`, `ctx.get_value_mut(ptr)`;
   - `ctx.get_left_value_mut()` and `ctx.get_right_value_mut()` in operations;
   - `env.modify_heap(ptr)`, which the others use.
@@ -77,7 +79,8 @@ unit.register_immutable_native_function(env, "freeze", |ctx| {
 
 **Accesses that ignore the frozen state.** These are reachable through
 `ctx.env_mut()` and give the raw value without any check, so a host that uses
-them on a vector, map or object must call `is_frozen` first:
+them must call `is_frozen` first. Never change a string this way: every name
+that holds it would see the change.
 
 - `env.get_heap_mut(ptr)`;
 - `env.get_coloured_heap_mut(ptr)`;
