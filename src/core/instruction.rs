@@ -63,10 +63,12 @@ pub enum FireInstruction {
 
     GetAttribute(FireNamePoolPtr),
     SetAttribute(FireNamePoolPtr),
+    SetConstAttribute(FireNamePoolPtr), // declares a const field: it can never be reassigned
     InitField(FireNamePoolPtr), // ...|object|v| ---> ...|object| , only a field the object's type declares
 
     GetMember(FireNamePoolPtr),
     SetMember(FireNamePoolPtr),
+    SetConstMember(FireNamePoolPtr), // declares a const member: it can never be reassigned
 
     Jump(usize),
     JumpIfTrue(usize),
@@ -106,9 +108,11 @@ impl FireInstruction {
             (Self::PushString(left), Self::PushString(right))
             | (Self::GetAttribute(left), Self::GetAttribute(right))
             | (Self::SetAttribute(left), Self::SetAttribute(right))
+            | (Self::SetConstAttribute(left), Self::SetConstAttribute(right))
             | (Self::InitField(left), Self::InitField(right))
             | (Self::GetMember(left), Self::GetMember(right))
-            | (Self::SetMember(left), Self::SetMember(right)) => left == right,
+            | (Self::SetMember(left), Self::SetMember(right))
+            | (Self::SetConstMember(left), Self::SetConstMember(right)) => left == right,
 
             _ => std::mem::discriminant(self) == std::mem::discriminant(rhs),
         }

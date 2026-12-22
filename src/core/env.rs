@@ -13,6 +13,7 @@ use crate::core::garbage_collector::*;
 use crate::core::position::*;
 use crate::core::runtime::*;
 use crate::core::thread::*;
+use crate::core::typing::*;
 use crate::core::unit::*;
 use crate::core::utils::*;
 use crate::core::value::*;
@@ -34,6 +35,11 @@ pub struct FireEnv {
     /// Program-mode `var` / `const` globals whose initializer has not run yet,
     /// with their names: reading one is an error instead of a silent nil.
     uninitialized_globals: HashMap<FireHeapPtr, String>,
+    /// Fields and members (of the object, type or module at each pointer) that
+    /// can be reassigned although the cell they hold is `Immutable`: it is the
+    /// stored reference that is read only, not the field. An `Immutable` cell
+    /// that is not listed here is a field declared const.
+    read_only_values: HashMap<FireHeapPtr, HashSet<FireNamePoolPtr>>,
 }
 
 impl FireEnv {
@@ -48,7 +54,59 @@ impl FireEnv {
             custom_access_cache: HashMap::new(),
             map_methods: HashMap::new(),
             uninitialized_globals: HashMap::new(),
+            read_only_values: HashMap::new(),
         }
+    }
+
+    /// Whether the field or member `name` of the object, type or module at
+    /// `ptr` was declared const, so it cannot be reassigned.
+    pub fn is_const_field(&self, ptr: FireHeapPtr, name: FireNamePoolPtr) -> bool {
+        let cell = match self.get_heap(ptr) {
+            Some(FireValue::Box(FireBox::Object(object))) => object.fields.get(&name),
+            Some(FireValue::Box(FireBox::Type(FireType::Custom(custom)))) => {
+                custom.fields.get(&name)
+            }
+            Some(FireValue::Box(FireBox::Module(module))) => module.members.get(&name),
+            _ => None,
+        };
+
+        matches!(cell, Some(FireBinded::Immutable(_)))
+            && !self
+                .read_only_values
+                .get(&ptr)
+                .is_some_and(|names| names.contains(&name))
+    }
+
+    /// Records whether the field `name` of the value at `ptr` is an ordinary
+    /// field that currently holds a read-only reference.
+    pub fn set_read_only_value(&mut self, ptr: FireHeapPtr, name: FireNamePoolPtr, value: bool) {
+        if value {
+            self.read_only_values.entry(ptr).or_default().insert(name);
+        } else if let Some(names) = self.read_only_values.get_mut(&ptr) {
+            names.remove(&name);
+        }
+    }
+
+    /// The fields recorded by `set_read_only_value` for the value at `ptr`.
+    pub fn read_only_values(&self, ptr: FireHeapPtr) -> HashSet<FireNamePoolPtr> {
+        self.read_only_values.get(&ptr).cloned().unwrap_or_default()
+    }
+
+    /// Replaces the record of the value at `ptr`; used when its fields are
+    /// copied from another value.
+    pub fn replace_read_only_values(&mut self, ptr: FireHeapPtr, names: HashSet<FireNamePoolPtr>) {
+        if names.is_empty() {
+            self.read_only_values.remove(&ptr);
+        } else {
+            self.read_only_values.insert(ptr, names);
+        }
+    }
+
+    /// Forgets the records of values that are no longer in the heap.
+    pub fn drop_dead_read_only_values(&mut self) {
+        let heap = &self.heap;
+        self.read_only_values
+            .retain(|ptr, _| heap.contains_key(ptr));
     }
 
     /// Marks the global at `ptr` (named `name`) as not initialized yet.

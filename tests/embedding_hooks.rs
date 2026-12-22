@@ -113,3 +113,231 @@ fn custom_access_hook_is_found_by_name() {
         Err(e) => panic!("custom access failed: {:?}", e),
     }
 }
+
+// ---------------------------------------------------------------- access hook on maps
+
+/// Hooks for maps, under names the core does not know:
+/// - `total(extra...)`: entries plus extra arguments;
+/// - `put(k, v)`: writes an entry, refusing a const map;
+/// - `first()`: the value of the first entry, const when the map is const;
+/// - `len` and `has`: must never win over the native methods.
+fn unit_with_map_hooks(env: &mut FireEnv) -> FireUnit {
+    let mut unit = FireUnit::library();
+
+    unit.register_custom_access(env, "total", |ctx| {
+        let len = match ctx.get_arg_value(0) {
+            Some(value) => match value.value() {
+                FireValue::Box(FireBox::Map(map)) => map.len(),
+                _ => return Err(FireError::ExpectedObject),
+            },
+            None => return Err(FireError::ExpectedObject),
+        };
+
+        Ok(FireBinded::Mutable(FireCell::Int(
+            (len + ctx.args_len() - 1) as isize,
+        )))
+    })
+    .expect("hook registered");
+
+    unit.register_custom_access(env, "put", |ctx| {
+        let key = match ctx.get_arg_cell(1) {
+            Some(cell) => ctx.env().get_value_from_cell(cell.value().clone())?,
+            None => return Err(FireError::ExpectedReference),
+        };
+        let key = FireMapKey::from_value(&key)?;
+        let value = ctx.get_arg_cell(2).cloned().expect("value");
+
+        match ctx.get_arg_value_mut(0) {
+            Some(FireBinded::Mutable(FireValue::Box(FireBox::Map(map)))) => {
+                map.insert(key, value);
+                Ok(FireBinded::Mutable(FireCell::Nil))
+            }
+            _ => Err(FireError::CannotMutateImmutable),
+        }
+    })
+    .expect("hook registered");
+
+    unit.register_custom_access(env, "first", |ctx| {
+        let (is_const, value) = match ctx.get_arg_value(0) {
+            Some(value) => {
+                let entry = match value.value() {
+                    FireValue::Box(FireBox::Map(map)) => {
+                        map.keys().next().and_then(|key| map.get(key)).cloned()
+                    }
+                    _ => None,
+                };
+                (matches!(value, FireBinded::Immutable(_)), entry)
+            }
+            None => return Err(FireError::ExpectedReference),
+        };
+        let cell = value.expect("an entry").value().clone();
+
+        Ok(if is_const {
+            FireBinded::Immutable(cell)
+        } else {
+            FireBinded::Mutable(cell)
+        })
+    })
+    .expect("hook registered");
+
+    for name in ["has", "remove", "len", "keys"] {
+        unit.register_custom_access(env, name, |_ctx| Ok(FireBinded::Mutable(FireCell::Int(-1))))
+            .expect("hook registered");
+    }
+
+    unit
+}
+
+fn run_with_map_hooks(body: &str) -> Result<FireCell, FireError> {
+    let mut env = FireEnv::new();
+    let unit = unit_with_map_hooks(&mut env);
+    let source = format!("return func() {{ {} }};", body);
+
+    env.run_function_from_source_using(&source, &unit, vec![], 0)
+        .map(|cell| cell.value().clone())
+}
+
+fn assert_map_int(body: &str, expected: isize) {
+    match run_with_map_hooks(body) {
+        Ok(FireCell::Int(value)) => assert_eq!(value, expected, "{}", body),
+        other => panic!("expected {} from {:?}, got {:?}", expected, body, other),
+    }
+}
+
+fn assert_map_error(body: &str, needle: &str) {
+    match run_with_map_hooks(body) {
+        Ok(value) => panic!("expected {:?} to fail, got {:?}", body, value),
+        Err(e) => {
+            let text = format!("{}", e);
+            assert!(text.contains(needle), "expected {:?} in {}", needle, text);
+        }
+    }
+}
+
+#[test]
+fn custom_access_works_on_maps() {
+    assert_map_int(r#"var m = {"a" = 1, "b" = 2}; return m.total();"#, 2);
+    assert_map_int(r#"var m = {"a" = 1}; return m.total(0, 0);"#, 3);
+    assert_map_int(r#"var m = {}; m.put("a", 5); return m["a"];"#, 5);
+    // Read without calling, then called as an ordinary function.
+    assert_map_int(r#"var m = {"a" = 1}; var f = m.total; return f(m);"#, 1);
+    // An entry with the same name is not an attribute and does not interfere.
+    assert_map_int(r#"var m = {"total" = 50}; return m.total();"#, 1);
+}
+
+#[test]
+fn custom_access_works_on_maps_in_try_calls() {
+    assert_map_int(r#"var m = {"a" = 1}; return try m.total() else 0;"#, 1);
+    assert_map_int(
+        r#"var m = {"a" = 1}; var args = [0, 0]; return try m.total(args...) else 0;"#,
+        3,
+    );
+    assert_map_int(
+        r#"const m = {"a" = 1}; return try m.put("a", 2) else 9;"#,
+        9,
+    );
+}
+
+#[test]
+fn custom_access_works_on_global_maps() {
+    let mut env = FireEnv::new();
+    let library = unit_with_map_hooks(&mut env);
+    let source = r#"
+        var table = {"a" = 1};
+        func main() { table.put("b", 2); return table.total() * 10 + table.len(); }
+    "#;
+    let unit = env
+        .load_program_from_source_using(source, &library, 0)
+        .expect("program should compile");
+    env.run(unit.init().unwrap(), &unit).expect("program init");
+
+    match env.run_global_function("main", &unit, vec![]) {
+        Ok(cell) => assert!(matches!(cell.value(), FireCell::Int(22)), "{:?}", cell),
+        Err(e) => panic!("program failed: {:?}", e),
+    }
+}
+
+#[test]
+fn native_map_methods_win_over_custom_access() {
+    assert_map_int(r#"var m = {"a" = 1, "b" = 2}; return m.len();"#, 2);
+    assert_map_int(
+        r#"var m = {"a" = 1, "b" = 2};
+           if m.has("a") & m.remove("a") { return m.keys().len() + m.len(); }
+           return 100;"#,
+        // `len` on a vector is the hook (-1): only maps have a native `len`.
+        0,
+    );
+}
+
+/// A reference to a reference to a map, which only a host can build, is still
+/// a map: native methods first, then hooks.
+#[test]
+fn map_behind_a_reference_follows_the_same_order() {
+    for (method, expected) in [("len", 1), ("missing", 0)] {
+        let mut env = FireEnv::new();
+        let unit = unit_with_map_hooks(&mut env);
+        let mut map = FireMap::new_empty();
+        map.insert(
+            FireMapKey::from_value(&FireValue::Cell(FireCell::Int(1))).expect("key"),
+            FireBinded::Mutable(FireCell::Int(1)),
+        );
+        let map = env.create_heap_value(FireValue::Box(FireBox::Map(map)));
+        let link = env.create_heap_value(FireValue::Cell(FireCell::Reference(map)));
+        let source = format!("return func(m) {{ return m.{}(); }};", method);
+        let args = vec![FireBinded::Mutable(FireCell::Reference(link))];
+
+        match env.run_function_from_source_using(&source, &unit, args, 0) {
+            Ok(cell) => assert!(
+                matches!(cell.value(), FireCell::Int(value) if *value == expected),
+                "{:?}",
+                cell
+            ),
+            Err(e) => assert!(
+                method == "missing"
+                    && format!("{}", e).contains("a map has no attribute 'missing'"),
+                "{}",
+                e
+            ),
+        }
+    }
+}
+
+#[test]
+fn map_without_method_or_hook_keeps_the_error() {
+    let message = "a map has no attribute 'a': entries are read and written with m[key]";
+
+    assert_map_error(r#"var m = {"a" = 1}; return m.a;"#, message);
+    assert_map_error(r#"var m = {"a" = 1}; return m.a();"#, message);
+    assert_map_error(r#"var m = {"a" = 1}; m.a = 2; return 0;"#, message);
+    assert_map_error(r#"var m = {"a" = 1}; m.a += 2; return 0;"#, message);
+    // A hook gives a value to read, never a place to write.
+    assert_map_error(
+        "var m = {}; m.total = 2; return 0;",
+        "a map has no attribute 'total'",
+    );
+}
+
+#[test]
+fn custom_access_keeps_maps_deeply_const() {
+    let error = "CannotMutateImmutable";
+
+    assert_map_int(r#"const m = {"a" = 1}; return m.total();"#, 1);
+    assert_map_error(r#"const m = {"a" = 1}; m.put("a", 2); return 0;"#, error);
+    assert_map_error(
+        r#"const m = {"a" = 1}; var n = m; n.put("a", 2); return 0;"#,
+        error,
+    );
+    assert_map_error(
+        r#"const m = {"in" = {}}; m["in"].put("a", 2); return 0;"#,
+        error,
+    );
+    assert_map_error(
+        r#"const m = {"v" = [1]}; m.first()[0] = 2; return 0;"#,
+        error,
+    );
+    assert_map_int(
+        r#"var m = {"v" = [1]}; m.first()[0] = 2; return m["v"][0];"#,
+        2,
+    );
+    assert_map_error("const m = {}; m.total = 2; return 0;", error);
+}

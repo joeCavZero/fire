@@ -148,9 +148,8 @@ pub fn generate_type_literal_after_base(
             ),
         }
 
-        generate_make_immutable_if_needed(context, immutable, field.position.clone());
         context.push_positioned_instruction(
-            FireInstruction::SetAttribute(name),
+            field_declaration_instruction(name, immutable),
             field.position.clone(),
         );
     }
@@ -177,9 +176,8 @@ pub fn generate_type_literal_after_base(
             function.position.clone(),
         );
 
-        generate_make_immutable_if_needed(context, immutable, function.position.clone());
         context.push_positioned_instruction(
-            FireInstruction::SetAttribute(name),
+            field_declaration_instruction(name, immutable),
             function.position.clone(),
         );
     }
@@ -307,8 +305,10 @@ pub fn generate_module_literal(
             }
         }
 
-        generate_make_immutable_if_needed(context, immutable, member_pos.clone());
-        context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), member_pos);
+        context.push_positioned_instruction(
+            member_declaration_instruction(name_ptr, immutable),
+            member_pos,
+        );
     }
 
     Ok(())

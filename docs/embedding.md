@@ -10,14 +10,15 @@ ecosystem built on top of the core).
   of a native call) and returns the function to call; the core then calls that
   function with the same operands. A host can, for example, look up a method
   in the left operand under whatever name its conventions use.
-- The **access hook** for `name` returns the value of `x.name` itself (often a
-  native function, so `x.name(...)` works).
+- The **access hook** for `name` is the native function that `x.name` evaluates
+  to. In `x.name(a)` it receives `x` as argument 0, followed by the call's
+  arguments.
 - The **call hook** receives the value being called and returns the function
   to call instead.
 
 | Hook                                           | Called when                                                      |
 |------------------------------------------------|------------------------------------------------------------------|
-| `register_custom_access(env, name, f)`         | `x.name` finds no field / member called `name` (not for maps)    |
+| `register_custom_access(env, name, f)`         | `x.name` finds no field / member / native map method called `name` |
 | `register_custom_call(f)`                      | a value that is not a function is called                          |
 | `register_custom_add` / `_subtract` / `_multiply` / `_divide` / `_power` / `_remainder` | the arithmetic operator does not support its operands |
 | `register_custom_negate` / `register_custom_not` | unary `-` / `!` does not support its operand                    |
@@ -30,6 +31,18 @@ Hooks never override the language's own rules: mixed numeric types are still
 an error (no implicit conversion), comparing two different built-in types
 (`1 == "1"`) with `==` is still an error, and comparing anything with `nil`
 never reaches a hook.
+
+On a map, `m.name` looks for the native methods (`has`, `remove`, `len`,
+`keys`) first and the access hook second, so a hook registered under one of
+those names is never used for maps. Entries are never attributes: a hook is
+found even when the map has an entry with the same name, and without a hook
+`m.name` is an error. See [maps.md](maps.md).
+
+`const` is deep, and hooks must respect it: when `x` is const, argument 0 of
+`x.name(...)` is a `FireBinded::Immutable` cell and `get_arg_value_mut(0)`
+returns `None`. A hook that changes `x` through `env_mut()` must check the cell
+first and return `FireError::CannotMutateImmutable`; one that returns a value
+stored inside a const `x` must return it as `FireBinded::Immutable`.
 
 Compound assignments (`+=`, ...) and `x++` / `x--` go through the same hooks
 as the operator they stand for.

@@ -696,6 +696,25 @@ pub fn generate_value_sources<'a>(
 /// `var a, b = x, y;` / `const a, b = x, y;` inside a module body. Expects
 /// the module on top of the stack and leaves it there; sets one member per
 /// name. Const members are made immutable (deeply, like any const).
+/// Stores the initial value of a field declared in a `type` body. Whether the
+/// field is const comes from its declaration, not from the value it gets.
+pub fn field_declaration_instruction(name: FireNamePoolPtr, immutable: bool) -> FireInstruction {
+    if immutable {
+        FireInstruction::SetConstAttribute(name)
+    } else {
+        FireInstruction::SetAttribute(name)
+    }
+}
+
+/// The same as `field_declaration_instruction`, for a member of a `mod` body.
+pub fn member_declaration_instruction(name: FireNamePoolPtr, immutable: bool) -> FireInstruction {
+    if immutable {
+        FireInstruction::SetConstMember(name)
+    } else {
+        FireInstruction::SetMember(name)
+    }
+}
+
 pub fn generate_module_member_variables(
     env: &mut FireEnv,
     context: &mut FireGeneratorContext,
@@ -724,8 +743,10 @@ pub fn generate_module_member_variables(
             Err(e) => return Err(e),
         }
 
-        generate_make_immutable_if_needed(context, immutable, pos.clone());
-        context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), pos.clone());
+        context.push_positioned_instruction(
+            member_declaration_instruction(name_ptr, immutable),
+            pos.clone(),
+        );
     }
 
     Ok(())
@@ -859,9 +880,8 @@ pub fn generate_structured_global_type(
             }
         }
 
-        generate_make_immutable_if_needed(context, immutable, field.position.clone());
         context.push_positioned_instruction(
-            FireInstruction::SetAttribute(name),
+            field_declaration_instruction(name, immutable),
             field.position.clone(),
         );
     }
@@ -891,9 +911,8 @@ pub fn generate_structured_global_type(
             function.position.clone(),
         );
 
-        generate_make_immutable_if_needed(context, immutable, function.position.clone());
         context.push_positioned_instruction(
-            FireInstruction::SetAttribute(name),
+            field_declaration_instruction(name, immutable),
             function.position.clone(),
         );
     }
@@ -1424,8 +1443,10 @@ pub fn generate_local_module_declaration(
             }
         }
 
-        generate_make_immutable_if_needed(context, immutable, member_pos.clone());
-        context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), member_pos);
+        context.push_positioned_instruction(
+            member_declaration_instruction(name_ptr, immutable),
+            member_pos,
+        );
     }
     generate_make_immutable_if_needed(context, immutable, declaration.position.clone());
     let local = context.create_local(declaration.value.name.value.clone());
@@ -1543,8 +1564,10 @@ pub fn generate_module_declaration_value(
             }
         }
 
-        generate_make_immutable_if_needed(context, immutable, member_pos.clone());
-        context.push_positioned_instruction(FireInstruction::SetMember(name_ptr), member_pos);
+        context.push_positioned_instruction(
+            member_declaration_instruction(name_ptr, immutable),
+            member_pos,
+        );
     }
 
     Ok(())

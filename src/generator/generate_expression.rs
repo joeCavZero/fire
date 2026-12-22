@@ -254,17 +254,27 @@ pub fn generate_method_call(
     context.push_positioned_instruction(FireInstruction::GetAttribute(method), pos.clone());
     context.push_positioned_instruction(FireInstruction::PushLocal(object_local), pos.clone());
 
-    for arg in &call.args {
-        match generate_expression(env, context, &arg.value.expression) {
-            Ok(()) => {}
+    let variadic_index = match generate_function_call_args(env, context, &call.args) {
+        Ok(value) => value,
+        Err(e) => {
+            return Err(e);
+        }
+    };
 
-            Err(e) => {
-                return Err(e);
-            }
+    // `+ 1`: the receiver is the first argument.
+    match variadic_index {
+        Some(index) => {
+            context
+                .push_positioned_instruction(FireInstruction::FunctionCallSpread(index + 1), pos);
+        }
+
+        None => {
+            context.push_positioned_instruction(
+                FireInstruction::FunctionCall(call.args.len() + 1),
+                pos,
+            );
         }
     }
-
-    context.push_positioned_instruction(FireInstruction::FunctionCall(call.args.len() + 1), pos);
 
     Ok(())
 }

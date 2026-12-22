@@ -167,6 +167,27 @@ func g(p) { p[0] = 1; }         // g(v) is an error: v is read only
 const k = 1;  k = 2;            // error: k is const
 ```
 
+The mark also stays when the reference is stored in a mutable container (an
+item of a vector or map, a field of an object or type, a member of a module)
+and read back. It belongs to the stored value, not to the place that holds it,
+so that place can still be given another value:
+
+```fire
+const c = [[1]];
+var w = [c[0]];
+w[0][0] = 9;                    // error: w[0] refers to a value of c
+w[0] = 5;                       // fine: only replaces the item of w
+
+o.x = c[0];                     // o is a mutable object
+o.x[0] = 9;                     // error
+o.x = 5;                        // fine: x is not declared const
+
+func g(all...) { all[0][0] = 9; }   // g(c[0]) and g(c...) are errors
+```
+
+A field or member declared `const` is different: the place itself can never be
+reassigned, and the container it holds is read only.
+
 Scalars (numbers, bools, nil) are always copied into the new binding, so a
 copy is never read only. Fields of a const object and keys of a const map
 work the same way: `var a = o.x; a = 5;` is fine, `var b = o; b.x = 2;` is not.

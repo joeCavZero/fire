@@ -1523,8 +1523,8 @@ fn execute_binary_comparison_operation(
     }
 }
 
-/// The cell a local slot keeps for a value. A scalar is a plain copy, so it
-/// carries no read-only mark (reading `m:x` of a const member gives an
+/// The cell a local, item or field keeps for a value. A scalar is a plain copy,
+/// so it carries no read-only mark (reading `m:x` of a const member gives an
 /// ordinary number). A reference keeps its mark: a `var` holding a const
 /// container can be reassigned, but the container stays read only through it.
 fn local_binding_value(value: FireBindedCell) -> FireBindedCell {
@@ -1889,7 +1889,11 @@ pub fn execute_instruction(
 
                             match env.pop_thread_stack_n_times(thread, 2) {
                                 Ok(()) => match env.assign_heap(ptr, value) {
-                                    Ok(()) => env.mark_initialized(ptr),
+                                    Ok(()) => {
+                                        let names = copied_read_only_values(env, &value_cell);
+                                        env.replace_read_only_values(ptr, names);
+                                        env.mark_initialized(ptr);
+                                    }
                                     Err(e) => {
                                         return Err(
                                             e.push(FireError::InvalidInstruction(instruction))
@@ -1939,7 +1943,7 @@ pub fn execute_instruction(
                     )));
                 }
 
-                map.insert(key, FireBinded::Mutable(pair[1].value().clone()));
+                map.insert(key, local_binding_value(pair[1].clone()));
             }
 
             match env.pop_thread_stack_n_times(thread, entries * 2) {
@@ -2007,11 +2011,17 @@ pub fn execute_instruction(
             match env.get_thread_latest_n_binded_stated_cells_cloned(thread, types_count) {
                 Ok(cells) => {
                     let mut custom_types = Vec::new();
+                    let mut read_only_values = std::collections::HashSet::new();
 
                     for cell in cells {
                         match env.get_value_from_cell(cell.value().clone()) {
                             Ok(value) => match value {
                                 FireValue::Box(FireBox::Type(FireType::Custom(custom_type))) => {
+                                    // The last type that has a field gives it.
+                                    let names = copied_read_only_values(env, &cell);
+                                    read_only_values
+                                        .retain(|name| !custom_type.fields.contains_key(name));
+                                    read_only_values.extend(names);
                                     custom_types.push(custom_type);
                                 }
 
@@ -2031,6 +2041,7 @@ pub fn execute_instruction(
                             let heap_ptr = env.create_heap_value(FireValue::Box(FireBox::Type(
                                 FireType::Custom(FireCustomType::new_super_type(custom_types)),
                             )));
+                            env.replace_read_only_values(heap_ptr, read_only_values);
 
                             match env.push_thread_binded_stated_cell(
                                 thread,
@@ -2058,6 +2069,7 @@ pub fn execute_instruction(
         FireInstruction::CreateTypedObject => {
             match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
                 Ok(cell) => {
+                    let read_only_values = copied_read_only_values(env, &cell);
                     let custom_type = match env.get_value_from_cell(cell.value().clone()) {
                         Ok(FireValue::Box(FireBox::Type(FireType::Custom(custom_type)))) => {
                             custom_type
@@ -2077,6 +2089,7 @@ pub fn execute_instruction(
                             let heap_ptr = env.create_heap_value(FireValue::Box(FireBox::Object(
                                 FireObject::new(custom_type.fields),
                             )));
+                            env.replace_read_only_values(heap_ptr, read_only_values);
 
                             match env.push_thread_binded_stated_cell(
                                 thread,
@@ -2123,7 +2136,9 @@ pub fn execute_instruction(
             }
         },
 
-        FireInstruction::SetAttribute(name_ptr) => {
+        FireInstruction::SetAttribute(name_ptr) | FireInstruction::SetConstAttribute(name_ptr) => {
+            let declares_const = matches!(instruction, FireInstruction::SetConstAttribute(_));
+
             match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
                 Ok(value_cell) => match env.get_thread_latest_binded_stated_cell(thread, 1) {
                     Ok(object_cell) => {
@@ -2139,25 +2154,20 @@ pub fn execute_instruction(
 
                         let bindedcell = value_cell.clone();
 
-                        match env.get_heap_mut(object_ptr) {
-                            Some(FireValue::Box(FireBox::Object(object))) => {
-                                if let Some(existing) = object.fields.get(&name_ptr) {
-                                    if matches!(existing, FireBinded::Immutable(_)) {
-                                        return Err(FireError::CannotMutateImmutable);
-                                    }
+                        match env.get_heap(object_ptr) {
+                            Some(FireValue::Box(
+                                FireBox::Object(_) | FireBox::Type(FireType::Custom(_)),
+                            )) => {
+                                match store_field(
+                                    env,
+                                    object_ptr,
+                                    name_ptr,
+                                    bindedcell,
+                                    declares_const,
+                                ) {
+                                    Ok(()) => {}
+                                    Err(e) => return Err(e),
                                 }
-
-                                object.fields.insert(name_ptr, bindedcell);
-                            }
-
-                            Some(FireValue::Box(FireBox::Type(FireType::Custom(custom_type)))) => {
-                                if let Some(existing) = custom_type.fields.get(&name_ptr) {
-                                    if matches!(existing, FireBinded::Immutable(_)) {
-                                        return Err(FireError::CannotMutateImmutable);
-                                    }
-                                }
-
-                                custom_type.fields.insert(name_ptr, bindedcell);
                             }
 
                             Some(FireValue::Box(FireBox::Type(_))) => {
@@ -2212,20 +2222,20 @@ pub fn execute_instruction(
 
             let name = env.get_pooled_name(name_ptr).cloned().unwrap_or_default();
 
-            match env.get_heap_mut(object_ptr) {
-                Some(FireValue::Box(FireBox::Object(object))) => match object.fields.get(&name_ptr)
-                {
-                    Some(FireBinded::Immutable(_)) => return Err(FireError::CannotMutateImmutable),
-                    Some(FireBinded::Mutable(_)) => {
-                        object.fields.insert(name_ptr, value_cell);
-                    }
-                    None => {
+            match env.get_heap(object_ptr) {
+                Some(FireValue::Box(FireBox::Object(object))) => {
+                    if !object.fields.contains_key(&name_ptr) {
                         return Err(FireError::UnknownField(format!(
                             "'{}' is not a field of this type: a construction 'T:{{...}}' can only set the fields that T declares",
                             name
                         )));
                     }
-                },
+
+                    match store_field(env, object_ptr, name_ptr, value_cell, false) {
+                        Ok(()) => {}
+                        Err(e) => return Err(e),
+                    }
+                }
                 Some(_) => return Err(FireError::ExpectedObject),
                 None => return Err(FireError::HeapValueNotFound(object_ptr)),
             }
@@ -2277,7 +2287,20 @@ pub fn execute_instruction(
                         }
 
                         Some(FireValue::Box(FireBox::Map(_))) => {
-                            match map_method_as_cell(env, name_ptr) {
+                            match map_attribute_as_cell(env, unit, name_ptr) {
+                                Ok(value) => value,
+                                Err(e) => return Err(e),
+                            }
+                        }
+
+                        // A reference to a map behaves as the map, as in `m[key]`.
+                        Some(FireValue::Cell(FireCell::Reference(_)))
+                            if matches!(
+                                iterable_heap_value(env, &object_cell),
+                                Some(FireValue::Box(FireBox::Map(_)))
+                            ) =>
+                        {
+                            match map_attribute_as_cell(env, unit, name_ptr) {
                                 Ok(value) => value,
                                 Err(e) => return Err(e),
                             }
@@ -2315,7 +2338,9 @@ pub fn execute_instruction(
             }
         }
 
-        FireInstruction::SetMember(name_ptr) => {
+        FireInstruction::SetMember(name_ptr) | FireInstruction::SetConstMember(name_ptr) => {
+            let declares_const = matches!(instruction, FireInstruction::SetConstMember(_));
+
             match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
                 Ok(value_cell) => match env.get_thread_latest_binded_stated_cell(thread, 1) {
                     Ok(module_cell) => {
@@ -2330,15 +2355,13 @@ pub fn execute_instruction(
 
                         let value = value_cell.clone();
 
-                        match env.get_heap_mut(module_ptr) {
-                            Some(FireValue::Box(FireBox::Module(module))) => {
-                                if let Some(FireBinded::Immutable(_)) =
-                                    module.members.get(&name_ptr)
+                        match env.get_heap(module_ptr) {
+                            Some(FireValue::Box(FireBox::Module(_))) => {
+                                match store_field(env, module_ptr, name_ptr, value, declares_const)
                                 {
-                                    return Err(FireError::CannotMutateImmutable);
+                                    Ok(()) => {}
+                                    Err(e) => return Err(e),
                                 }
-
-                                module.members.insert(name_ptr, value);
                             }
 
                             Some(_) => {
@@ -2398,12 +2421,8 @@ pub fn execute_instruction(
 
                     match env.pop_thread_stack_n_times(thread, 1) {
                         Ok(()) => {
-                            // A const member stays const (deeply) even when read
-                            // through a mutable module.
-                            let value = match value {
-                                FireBinded::Immutable(_) => value,
-                                value => inherit_binding_from_base(&module_cell, value),
-                            };
+                            let value = inherit_binding_from_base(&module_cell, value);
+
                             match env.push_thread_binded_stated_cell(thread, value) {
                                 Ok(()) => {}
                                 Err(e) => {
@@ -2646,6 +2665,11 @@ pub fn execute_instruction(
                                     return Err(e.push(FireError::InvalidInstruction(instruction)));
                                 }
                             };
+
+                            if let FireCell::Reference(ptr) = &cell {
+                                let names = copied_read_only_values(env, &value_cell);
+                                env.replace_read_only_values(*ptr, names);
+                            }
 
                             match env.pop_thread_stack_n_times(thread, 2) {
                                 Ok(()) => {
@@ -3905,7 +3929,7 @@ pub fn execute_instruction(
                                                 });
                                             }
 
-                                            vector.values[index] = value_cell;
+                                            vector.values[index] = local_binding_value(value_cell);
                                         }
 
                                         Some(FireValue::Box(FireBox::String(value))) => {
@@ -3946,10 +3970,7 @@ pub fn execute_instruction(
                                                 Err(e) => return Err(e),
                                             };
 
-                                            map.insert(
-                                                key,
-                                                FireBinded::Mutable(value_cell.value().clone()),
-                                            );
+                                            map.insert(key, local_binding_value(value_cell));
                                         }
 
                                         Some(FireValue::Box(FireBox::Object(_))) => {
@@ -3957,7 +3978,7 @@ pub fn execute_instruction(
                                         }
 
                                         Some(FireValue::Box(FireBox::Type(FireType::Custom(
-                                            custom_type,
+                                            _,
                                         )))) => {
                                             let name_ptr = match object_key {
                                                 Some(name_ptr) => name_ptr,
@@ -3968,18 +3989,15 @@ pub fn execute_instruction(
                                                 }
                                             };
 
-                                            if let Some(existing) =
-                                                custom_type.fields.get(&name_ptr)
-                                            {
-                                                if matches!(existing, FireBinded::Immutable(_)) {
-                                                    return Err(FireError::CannotMutateImmutable);
-                                                }
+                                            match store_field(
+                                                env, object_ptr, name_ptr, value_cell, false,
+                                            ) {
+                                                Ok(()) => {}
+                                                Err(e) => return Err(e),
                                             }
-
-                                            custom_type.fields.insert(name_ptr, value_cell);
                                         }
 
-                                        Some(FireValue::Box(FireBox::Module(module))) => {
+                                        Some(FireValue::Box(FireBox::Module(_))) => {
                                             let name_ptr = match object_key {
                                                 Some(name_ptr) => name_ptr,
                                                 None => {
@@ -3989,13 +4007,12 @@ pub fn execute_instruction(
                                                 }
                                             };
 
-                                            if let Some(existing) = module.members.get(&name_ptr) {
-                                                if matches!(existing, FireBinded::Immutable(_)) {
-                                                    return Err(FireError::CannotMutateImmutable);
-                                                }
+                                            match store_field(
+                                                env, object_ptr, name_ptr, value_cell, false,
+                                            ) {
+                                                Ok(()) => {}
+                                                Err(e) => return Err(e),
                                             }
-
-                                            module.members.insert(name_ptr, value_cell);
                                         }
 
                                         Some(FireValue::Box(FireBox::Type(_))) => {
@@ -4042,74 +4059,22 @@ pub fn execute_instruction(
         }
 
         FireInstruction::FunctionCallSpread(fixed_args_count) => {
-            match env.get_thread_stack_len(thread) {
-                Ok(stack_len) => {
-                    if stack_len < fixed_args_count + 2 {
-                        return Err(FireError::InvalidInstruction(instruction));
-                    }
+            let args_count = match spread_last_argument(env, thread, fixed_args_count, &instruction)
+            {
+                Ok(count) => count,
+                Err(e) => return Err(e),
+            };
 
-                    let spread_cell =
-                        match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
-                            Ok(cell) => cell,
-                            Err(e) => {
-                                return Err(e.push(FireError::InvalidInstruction(instruction)));
-                            }
-                        };
-
-                    let spread_ptr = match spread_cell.value() {
-                        FireCell::Reference(ptr) => *ptr,
-                        _ => {
-                            return Err(FireError::ExpectedReference);
-                        }
-                    };
-
-                    let spread_values = match env.get_heap(spread_ptr) {
-                        Some(FireValue::Box(FireBox::Vector(vector))) => vector.values.clone(),
-                        Some(_) => {
-                            return Err(FireError::InvalidInstruction(instruction));
-                        }
-                        None => {
-                            return Err(FireError::HeapValueNotFound(spread_ptr));
-                        }
-                    };
-
-                    match env.pop_thread_stack_n_times(thread, 1) {
-                        Ok(()) => {}
-                        Err(e) => {
-                            return Err(e.push(FireError::InvalidInstruction(instruction)));
-                        }
-                    }
-
-                    for value in &spread_values {
-                        match env.push_thread_binded_stated_cell(thread, value.clone()) {
-                            Ok(()) => {}
-                            Err(e) => {
-                                return Err(e.push(FireError::InvalidInstruction(instruction)));
-                            }
-                        }
-                    }
-
-                    let args_count = match fixed_args_count.checked_add(spread_values.len()) {
-                        Some(value) => value,
-                        None => return Err(FireError::ArithmeticOverflow),
-                    };
-
-                    match execute_instruction(
-                        FireInstruction::FunctionCall(args_count),
-                        instruction_position.clone(),
-                        None,
-                        thread,
-                        frame_base,
-                        env,
-                        unit,
-                    ) {
-                        Ok(value) => return Ok(value),
-                        Err(e) => {
-                            return Err(e.push(FireError::InvalidInstruction(instruction)));
-                        }
-                    }
-                }
-
+            match execute_instruction(
+                FireInstruction::FunctionCall(args_count),
+                instruction_position.clone(),
+                None,
+                thread,
+                frame_base,
+                env,
+                unit,
+            ) {
+                Ok(value) => return Ok(value),
                 Err(e) => {
                     return Err(e.push(FireError::InvalidInstruction(instruction)));
                 }
@@ -4117,86 +4082,25 @@ pub fn execute_instruction(
         }
 
         FireInstruction::TryFunctionCallSpread(fixed_args_count) => {
-            match env.get_thread_stack_len(thread) {
-                Ok(stack_len) => {
-                    if stack_len < fixed_args_count + 2 {
-                        return Err(FireError::InvalidInstruction(instruction));
-                    }
+            let args_count = match spread_last_argument(env, thread, fixed_args_count, &instruction)
+            {
+                Ok(count) => count,
+                Err(e) => return Err(e),
+            };
 
-                    let spread_cell =
-                        match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
-                            Ok(cell) => cell,
-
-                            Err(e) => {
-                                return Err(e.push(FireError::InvalidInstruction(instruction)));
-                            }
-                        };
-
-                    let spread_ptr = match spread_cell.value() {
-                        FireCell::Reference(ptr) => *ptr,
-
-                        _ => {
-                            return Err(FireError::ExpectedReference);
-                        }
-                    };
-
-                    let spread_values = match env.get_heap(spread_ptr) {
-                        Some(FireValue::Box(FireBox::Vector(vector))) => vector.values.clone(),
-
-                        Some(_) => {
-                            return Err(FireError::InvalidInstruction(instruction));
-                        }
-
-                        None => {
-                            return Err(FireError::HeapValueNotFound(spread_ptr));
-                        }
-                    };
-
-                    match env.pop_thread_stack_n_times(thread, 1) {
-                        Ok(()) => {}
-
-                        Err(e) => {
-                            return Err(e.push(FireError::InvalidInstruction(instruction)));
-                        }
-                    }
-
-                    for value in &spread_values {
-                        match env.push_thread_binded_stated_cell(thread, value.clone()) {
-                            Ok(()) => {}
-
-                            Err(e) => {
-                                return Err(e.push(FireError::InvalidInstruction(instruction)));
-                            }
-                        }
-                    }
-
-                    let args_count = match fixed_args_count.checked_add(spread_values.len()) {
-                        Some(value) => value,
-
-                        None => {
-                            return Err(FireError::ArithmeticOverflow);
-                        }
-                    };
-
-                    match execute_callable_call(
-                        env,
-                        thread,
-                        unit,
-                        args_count,
-                        true,
-                        Some(instruction_position.clone()),
-                        instruction.clone(),
-                    ) {
-                        Ok(()) => return Ok(None),
-
-                        Err(e) => {
-                            return Err(e);
-                        }
-                    }
-                }
+            match execute_callable_call(
+                env,
+                thread,
+                unit,
+                args_count,
+                true,
+                Some(instruction_position.clone()),
+                instruction.clone(),
+            ) {
+                Ok(()) => return Ok(None),
 
                 Err(e) => {
-                    return Err(e.push(FireError::InvalidInstruction(instruction)));
+                    return Err(e);
                 }
             }
         }
@@ -4352,10 +4256,64 @@ pub fn execute_instruction(
     Ok(None)
 }
 
+/// The value read from an item, field or member of `base`. Everything reached
+/// through a const base is const. Through a mutable base, a reference that was
+/// stored read only (it came from a const) stays read only, while a scalar is
+/// always a plain copy.
 fn inherit_binding_from_base(base: &FireBindedCell, value: FireBindedCell) -> FireBindedCell {
     match base {
-        FireBinded::Mutable(_) => FireBinded::Mutable(value.value().clone()),
+        FireBinded::Mutable(_) => local_binding_value(value),
         FireBinded::Immutable(_) => FireBinded::Immutable(value.value().clone()),
+    }
+}
+
+/// Stores `value` in the field or member `name` of the object, type or module
+/// at `ptr`, unless the field was declared const. `declares_const` is for the
+/// declaration of a const field; otherwise a read-only `value` only makes the
+/// stored reference read only, and the field can still be reassigned.
+fn store_field(
+    env: &mut FireEnv,
+    ptr: FireHeapPtr,
+    name: FireNamePoolPtr,
+    value: FireBindedCell,
+    declares_const: bool,
+) -> Result<(), FireError> {
+    if env.is_const_field(ptr, name) {
+        return Err(FireError::CannotMutateImmutable);
+    }
+
+    let cell = if declares_const {
+        FireBinded::Immutable(value.value().clone())
+    } else {
+        local_binding_value(value)
+    };
+    let is_read_only_value = !declares_const && matches!(cell, FireBinded::Immutable(_));
+
+    let fields = match env.get_heap_mut(ptr) {
+        Some(FireValue::Box(FireBox::Object(object))) => &mut object.fields,
+        Some(FireValue::Box(FireBox::Type(FireType::Custom(custom_type)))) => {
+            &mut custom_type.fields
+        }
+        Some(FireValue::Box(FireBox::Module(module))) => &mut module.members,
+        Some(_) => return Err(FireError::ExpectedObject),
+        None => return Err(FireError::HeapValueNotFound(ptr)),
+    };
+
+    fields.insert(name, cell);
+    env.set_read_only_value(ptr, name, is_read_only_value);
+
+    Ok(())
+}
+
+/// The fields of the value `cell` refers to that hold a read-only reference
+/// but are not const, for a new value that copies its fields.
+fn copied_read_only_values(
+    env: &FireEnv,
+    cell: &FireBindedCell,
+) -> std::collections::HashSet<FireNamePoolPtr> {
+    match cell.value() {
+        FireCell::Reference(ptr) => env.read_only_values(*ptr),
+        _ => std::collections::HashSet::new(),
     }
 }
 
@@ -4366,7 +4324,70 @@ fn ensure_mutable_base(base: &FireBindedCell) -> Result<(), FireError> {
     }
 }
 
-/// The vector or map a `for each` iterates, following references.
+/// Replaces the vector on top of the stack (`args` in `f(a, args...)`) with
+/// its items and returns the total number of arguments. The items of a const
+/// vector are const too, as in `args[0]`.
+fn spread_last_argument(
+    env: &mut FireEnv,
+    thread: FireHeapPtr,
+    fixed_args_count: usize,
+    instruction: &FireInstruction,
+) -> Result<usize, FireError> {
+    match env.get_thread_stack_len(thread) {
+        Ok(stack_len) if stack_len < fixed_args_count + 2 => {
+            return Err(FireError::InvalidInstruction(instruction.clone()));
+        }
+        Ok(_) => {}
+        Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction.clone()))),
+    }
+
+    let spread_cell = match env.get_thread_latest_binded_stated_cell(thread, 0).cloned() {
+        Ok(cell) => cell,
+        Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction.clone()))),
+    };
+
+    let mut values = match iterable_heap_value(env, &spread_cell) {
+        Some(FireValue::Box(FireBox::Vector(vector))) => vector.values.clone(),
+        _ => return Err(not_spreadable_error(env, &spread_cell)),
+    };
+
+    if matches!(spread_cell, FireBinded::Immutable(_)) {
+        for value in &mut values {
+            *value = inherit_binding_from_base(&spread_cell, value.clone());
+        }
+    }
+
+    match env.pop_thread_stack_n_times(thread, 1) {
+        Ok(()) => {}
+        Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction.clone()))),
+    }
+
+    let args_count = match fixed_args_count.checked_add(values.len()) {
+        Some(count) => count,
+        None => return Err(FireError::ArithmeticOverflow),
+    };
+
+    for value in values {
+        match env.push_thread_binded_stated_cell(thread, value) {
+            Ok(()) => {}
+            Err(e) => return Err(e.push(FireError::InvalidInstruction(instruction.clone()))),
+        }
+    }
+
+    Ok(args_count)
+}
+
+fn not_spreadable_error(env: &FireEnv, cell: &FireBindedCell) -> FireError {
+    match env.get_value_from_cell(cell.value().clone()) {
+        Ok(value) => FireError::UnsupportedOperation(format!(
+            "cannot spread {}: expected a vector",
+            value_kind_name(&value)
+        )),
+        Err(e) => e,
+    }
+}
+
+/// The vector or map a value refers to, following references.
 fn iterable_heap_value<'a>(env: &'a FireEnv, cell: &FireBindedCell) -> Option<&'a FireValue> {
     let mut ptr = match cell.value() {
         FireCell::Reference(ptr) => *ptr,
@@ -4411,23 +4432,38 @@ fn map_attribute_error(env: &FireEnv, name_ptr: FireNamePoolPtr) -> FireError {
     ))
 }
 
-/// `m.has`, `m.remove`, `m.len` and `m.keys`: the only names '.' reaches on a
-/// map. Each method is one pinned native function, shared by every map; the
-/// map arrives as the first argument of the method call.
-fn map_method_as_cell(
+/// `m.name`: a native method of the map, else the custom access the host
+/// registered for `name`. Entries are never attributes.
+fn map_attribute_as_cell(
     env: &mut FireEnv,
+    unit: &FireUnit,
     name_ptr: FireNamePoolPtr,
 ) -> Result<FireBindedCell, FireError> {
+    if let Some(method) = map_method_as_cell(env, name_ptr) {
+        return Ok(method);
+    }
+
+    match custom_access_as_cell(env, unit, name_ptr) {
+        Some(value) => Ok(value),
+        None => Err(map_attribute_error(env, name_ptr)),
+    }
+}
+
+/// `m.has`, `m.remove`, `m.len` and `m.keys`, the native methods of a map;
+/// `None` for any other name. Each method is one pinned native function,
+/// shared by every map; the map arrives as the first argument of the method
+/// call.
+fn map_method_as_cell(env: &mut FireEnv, name_ptr: FireNamePoolPtr) -> Option<FireBindedCell> {
     let name = match env.get_pooled_name(name_ptr) {
         Some(name) => match MAP_METHODS.iter().find(|method| **method == name.as_str()) {
             Some(method) => *method,
-            None => return Err(map_attribute_error(env, name_ptr)),
+            None => return None,
         },
-        None => return Err(map_attribute_error(env, name_ptr)),
+        None => return None,
     };
 
     if let Some(ptr) = env.map_methods().get(name).copied() {
-        return Ok(FireBinded::Immutable(FireCell::Reference(ptr)));
+        return Some(FireBinded::Immutable(FireCell::Reference(ptr)));
     }
 
     let function = match name {
@@ -4517,7 +4553,7 @@ fn map_method_as_cell(
     env.pinned_mut().insert(ptr);
     env.map_methods_mut().insert(name, ptr);
 
-    Ok(FireBinded::Immutable(FireCell::Reference(ptr)))
+    Some(FireBinded::Immutable(FireCell::Reference(ptr)))
 }
 
 /// The map (first argument) and, for methods that take one, the key.

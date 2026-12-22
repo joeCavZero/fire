@@ -42,8 +42,16 @@ if m.has("missing") { ... }  // check first
 
 ## Methods
 
-`.` on a map only reaches its native methods; entries are never attributes
-(`m.a` is an error, write `m["a"]`).
+`.` on a map never reaches entries: they are not attributes (`m.a` is an
+error, write `m["a"]`). `m.name` looks for, in this order:
+
+1. a native method of the map (the table below);
+2. the access hook the host registered for `name`
+   (`FireUnit::register_custom_access`, see [embedding.md](embedding.md)).
+
+If there is neither, it is an error, even when the map has an entry with the
+key `"name"`. Native methods always win: a hook cannot replace them. Assigning
+to `m.name` is always an error.
 
 | Method          | Result                                                     |
 |-----------------|------------------------------------------------------------|
@@ -67,7 +75,8 @@ order; inserting or removing keys during the loop is an error. See
 ## Const
 
 `const` is deep for maps too: `const m = {...};` rejects `m[k] = v`,
-`m.remove(k)` and changes to values reached through it (`m["v"][0] = 1`).
+`m.remove(k)` and changes to values reached through it (`m["v"][0] = 1`). A
+method that comes from an access hook receives the map as const too.
 
 ## References
 
