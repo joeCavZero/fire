@@ -56,6 +56,18 @@ impl<'a> FireNativeFunctionCallContext<'a> {
         }
     }
 
+    /// Waits for the thread `ptr` to be done (finished, failed or cancelled):
+    /// the native call in progress is made again then, with the same arguments,
+    /// and can read the result. Return right after calling this; the value
+    /// returned this time is ignored. Only call this when `ptr` is not done yet,
+    /// or the native call would be repeated forever.
+    ///
+    /// Fails inside `call_function_sync`, where no other thread can run, and
+    /// in an operator or call hook, which is not a call that can be repeated.
+    pub fn wait_for_thread(&mut self, ptr: FireHeapPtr) -> Result<(), FireError> {
+        self.env.wait_for_thread(self.thread, ptr)
+    }
+
     pub fn yield_now(&mut self) -> Result<(), FireError> {
         match self.env.get_heap_mut(self.thread) {
             Some(FireValue::Box(FireBox::Thread(thread))) => {
@@ -229,6 +241,18 @@ impl<'a> FireNativeOperationCallContext<'a> {
             Some(_) => Err(FireError::ExpectedThread),
             None => Err(FireError::ThreadNotFound(self.thread)),
         }
+    }
+
+    /// Waits for the thread `ptr` to be done (finished, failed or cancelled):
+    /// the native call in progress is made again then, with the same arguments,
+    /// and can read the result. Return right after calling this; the value
+    /// returned this time is ignored. Only call this when `ptr` is not done yet,
+    /// or the native call would be repeated forever.
+    ///
+    /// Fails inside `call_function_sync`, where no other thread can run, and
+    /// in an operator or call hook, which is not a call that can be repeated.
+    pub fn wait_for_thread(&mut self, ptr: FireHeapPtr) -> Result<(), FireError> {
+        self.env.wait_for_thread(self.thread, ptr)
     }
 
     pub fn yield_now(&mut self) -> Result<(), FireError> {

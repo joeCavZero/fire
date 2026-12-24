@@ -36,6 +36,9 @@ pub struct FireThread {
     /// above the innermost floor; otherwise it goes back to the native
     /// function as a normal error.
     pub native_call_floors: Vec<usize>,
+    /// The native function being called asked to wait (`wait_for_thread`): its
+    /// frame stays, and it is called again when the thread wakes up.
+    pub repeat_native_call: bool,
 }
 
 impl FireThread {
@@ -56,6 +59,7 @@ impl FireThread {
             result: FireThreadResult::Pending,
             quantum: 1,
             native_call_floors: Vec::new(),
+            repeat_native_call: false,
         };
 
         for p in &params {
@@ -63,6 +67,12 @@ impl FireThread {
         }
 
         thread
+    }
+
+    /// How many of the first frames belong to the code outside the innermost
+    /// `call_function_sync` in progress; 0 outside one.
+    pub fn native_call_floor(&self) -> usize {
+        self.native_call_floors.last().copied().unwrap_or(0)
     }
 
     pub fn equals(&self, rhs: &Self) -> bool {

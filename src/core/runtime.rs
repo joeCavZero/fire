@@ -161,72 +161,57 @@ pub fn step_thread(
                 }
             };
 
-            let mut ctx = FireNativeFunctionCallContext::new(env, thread, unit, args.clone());
+            let (result, failure) = match ntv_call {
+                FireNativeCallable::Function(ntv_fn) => {
+                    let mut ctx = FireNativeFunctionCallContext::new(env, thread, unit, args);
 
-            let ret = match ntv_call {
-                FireNativeCallable::Function(ntv_fn) => match ntv_fn.call(&mut ctx) {
-                    Ok(ret) => ret,
-                    Err(e) => {
-                        let e = e.push(FireError::CannotCallValue(
-                            "native function call failed".to_string(),
-                        ));
-
-                        match env.recover_thread_try_error(thread) {
-                            Ok(true) => return Ok(None),
-                            Ok(false) => {
-                                return Err(FireError::PositionedError {
-                                    error: Box::new(e),
-                                    position: instruction_position,
-                                });
-                            }
-                            Err(recover_error) => {
-                                return Err(FireError::PositionedError {
-                                    error: Box::new(recover_error),
-                                    position: instruction_position,
-                                });
-                            }
-                        }
-                    }
-                },
+                    (ntv_fn.call(&mut ctx), "native function call failed")
+                }
 
                 FireNativeCallable::Operation(ntv_oper) => {
-                    let left = match args.get(0) {
-                        Some(arg) => arg.clone(),
-                        None => FireBinded::Mutable(FireCell::Nil),
-                    };
-
-                    let right = match args.get(1) {
-                        Some(arg) => arg.clone(),
-                        None => FireBinded::Mutable(FireCell::Nil),
-                    };
+                    let mut args = args.into_iter();
+                    let left = args.next().unwrap_or(FireBinded::Mutable(FireCell::Nil));
+                    let right = args.next().unwrap_or(FireBinded::Mutable(FireCell::Nil));
 
                     let mut ctx =
                         FireNativeOperationCallContext::new(env, thread, unit, left, right);
 
-                    match ntv_oper.call(&mut ctx) {
-                        Ok(ret) => ret,
-                        Err(e) => {
-                            let e = e.push(FireError::CannotCallValue(
-                                "native operation call failed".to_string(),
-                            ));
+                    (ntv_oper.call(&mut ctx), "native operation call failed")
+                }
+            };
 
-                            match env.recover_thread_try_error(thread) {
-                                Ok(true) => return Ok(None),
-                                Ok(false) => {
-                                    return Err(FireError::PositionedError {
-                                        error: Box::new(e),
-                                        position: instruction_position,
-                                    });
-                                }
-                                Err(recover_error) => {
-                                    return Err(FireError::PositionedError {
-                                        error: Box::new(recover_error),
-                                        position: instruction_position,
-                                    });
-                                }
-                            }
+            let repeat = match env.take_repeat_native_call(thread) {
+                Ok(repeat) => repeat,
+                Err(e) => return Err(e),
+            };
+
+            let ret = match result {
+                // `wait_for_thread`: the same frame calls it again later.
+                Ok(_) if repeat => return Ok(None),
+
+                Ok(ret) => ret,
+
+                Err(e) => {
+                    // It failed after asking to wait: the error comes first.
+                    if repeat {
+                        match env.set_thread_state(thread, FireThreadState::Running) {
+                            Ok(()) => {}
+                            Err(e) => return Err(e),
                         }
                     }
+
+                    let e = e.push(FireError::CannotCallValue(failure.to_string()));
+
+                    let e = match env.recover_thread_try_error(thread) {
+                        Ok(true) => return Ok(None),
+                        Ok(false) => e,
+                        Err(recover_error) => recover_error,
+                    };
+
+                    return Err(FireError::PositionedError {
+                        error: Box::new(e),
+                        position: instruction_position,
+                    });
                 }
             };
 
@@ -426,9 +411,11 @@ pub fn call_function_sync(
         Err(e) => return Err(e),
     }
 
-    let result = run_nested_call(env, thread, unit, callable, args, initial_frames_len);
+    let mut result = run_nested_call(env, thread, unit, callable, args, initial_frames_len);
 
-    if result.is_err() {
+    if let Err(e) = result {
+        result = Err(env.with_call_positions(thread, e));
+
         match env.restore_thread_state(thread, initial_frames_len, initial_stack_len) {
             Ok(()) => {}
             Err(e) => return Err(e),
@@ -3376,6 +3363,11 @@ pub fn execute_instruction(
                                         }
                                     }
 
+                                    match env.check_frames_limit(thread) {
+                                        Ok(()) => {}
+                                        Err(e) => return Err(e),
+                                    }
+
                                     match env.pop_thread_stack_n_times(thread, 3) {
                                         Ok(()) => {
                                             match env.get_thread_stack_len(thread) {
@@ -3391,10 +3383,12 @@ pub fn execute_instruction(
                                                                 Ok(()) => {
                                                                     match env.push_thread_frame(
                                                                         thread,
-                                                                        FireFrame::new(
+                                                                        FireFrame::new_positioned(
                                                                             operation_ptr,
                                                                             base,
                                                                             2,
+                                                                            instruction_position
+                                                                                .clone(),
                                                                         ),
                                                                     ) {
                                                                         Ok(()) => return Ok(None),
@@ -4024,24 +4018,30 @@ pub fn execute_instruction(
                                         }
                                     }
 
+                                    match env.check_frames_limit(thread) {
+                                        Ok(()) => {}
+                                        Err(e) => return Err(e),
+                                    }
+
                                     match env.pop_thread_stack_n_times(thread, 3) {
-                                        Ok(()) => match env.get_thread_stack_len(thread) {
-                                            Ok(base) => {
-                                                match env.push_thread_binded_stated_cell(
-                                                    thread, left_cell,
-                                                ) {
-                                                    Ok(()) => {
-                                                        match env.push_thread_binded_stated_cell(
-                                                            thread, right_cell,
-                                                        ) {
-                                                            Ok(()) => {
-                                                                match env.push_thread_frame(
+                                        Ok(()) => {
+                                            match env.get_thread_stack_len(thread) {
+                                                Ok(base) => {
+                                                    match env.push_thread_binded_stated_cell(
+                                                        thread, left_cell,
+                                                    ) {
+                                                        Ok(()) => {
+                                                            match env
+                                                                .push_thread_binded_stated_cell(
+                                                                    thread, right_cell,
+                                                                ) {
+                                                                Ok(()) => {
+                                                                    match env.push_thread_frame(
                                                                     thread,
-                                                                    FireFrame::new_try(
+                                                                    FireFrame::new_try_positioned(
                                                                         operation_ptr,
                                                                         base,
-                                                                        2,
-                                                                    ),
+                                                                        2, instruction_position.clone(),),
                                                                 ) {
                                                                     Ok(()) => return Ok(None),
 
@@ -4053,34 +4053,35 @@ pub fn execute_instruction(
                                                                     ));
                                                                     }
                                                                 }
-                                                            }
+                                                                }
 
-                                                            Err(e) => {
-                                                                return Err(e.push(
+                                                                Err(e) => {
+                                                                    return Err(e.push(
                                                                     FireError::InvalidInstruction(
                                                                         instruction,
                                                                     ),
                                                                 ));
+                                                                }
                                                             }
                                                         }
-                                                    }
 
-                                                    Err(e) => {
-                                                        return Err(e.push(
-                                                            FireError::InvalidInstruction(
-                                                                instruction,
-                                                            ),
-                                                        ));
+                                                        Err(e) => {
+                                                            return Err(e.push(
+                                                                FireError::InvalidInstruction(
+                                                                    instruction,
+                                                                ),
+                                                            ));
+                                                        }
                                                     }
                                                 }
-                                            }
 
-                                            Err(e) => {
-                                                return Err(e.push(FireError::InvalidInstruction(
-                                                    instruction,
-                                                )));
+                                                Err(e) => {
+                                                    return Err(e.push(
+                                                        FireError::InvalidInstruction(instruction),
+                                                    ));
+                                                }
                                             }
-                                        },
+                                        }
 
                                         Err(e) => {
                                             return Err(

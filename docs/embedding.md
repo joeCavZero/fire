@@ -128,3 +128,88 @@ ordinary error of the native call, and a `try` around that call takes its
 `else` (`try f() else 0`). A `try` of the code that called the native function
 is never used from inside the nested call, so the thread's state stays
 consistent at every level of nesting.
+
+Two things do not happen until `call_function_sync` returns, because the
+scheduler does not run: no other thread makes progress, and the garbage
+collector does not run. A long loop inside such a call keeps everything it
+creates until it is over.
+
+## Waiting for another thread
+
+A native function that needs the result of another thread calls
+`ctx.wait_for_thread(ptr)` and returns. The value it returns that time is
+ignored: when the thread `ptr` is done (finished, failed or cancelled), the
+**same call is made again**, with the same arguments, and the result is there.
+
+```rust
+fn join(ctx: &mut FireNativeFunctionCallContext) -> Result<FireBindedCell, FireError> {
+    let ptr = thread_argument(ctx)?;
+
+    match thread_result(ctx, ptr) {
+        Some(result) => result,          // done: its value or its error
+        None => {
+            ctx.wait_for_thread(ptr)?;
+            Ok(FireBinded::Mutable(FireCell::Nil))
+        }
+    }
+}
+```
+
+- The function must do nothing before waiting that cannot be done twice, and
+  must only wait while `ptr` is not done.
+- `try t.join() else x` works as for any other call.
+- It is an error inside `call_function_sync` (the other thread could never
+  finish), in an operator or call hook, and for a thread waiting for itself.
+
+`ctx.set_current_thread_state(FireThreadState::Waiting(ptr))` only pauses the
+thread after the call: the call has already returned its value.
+
+## Runtime errors and the calls in progress
+
+An error that leaves a thread comes as a `FireError::PositionedError` with the
+position of the instruction that failed, inside one more `PositionedError` for
+each call in progress, from the innermost call to the outermost. The position is
+the one of the call. Only the 50 innermost calls are included.
+
+An error that comes out of `call_function_sync` has the calls made inside it;
+the calls outside are added if it goes on. The call of a native function that
+fails appears twice in a row, as the place of the error and as a call. An error
+handled by a `try` in the same run of calls does not pay for any of this.
+
+## Limit of calls
+
+A thread can have 10 thousand calls in progress. One more is
+`FireError::StackOverflow`, which a `try` handles like any other error. The
+limit is set with `env.set_max_frames(n)`.
+
+It does not protect the native stack: Fire code and native functions that call
+each other through `call_function_sync` use the stack of the host at each
+level, so a host that allows this should limit the depth itself.
+
+## Garbage collector
+
+The scheduler collects, between two instructions, when **any** of these holds:
+
+| Reason | Default | Set with |
+|--------|---------|----------|
+| values created since the last collection | 100 thousand, or as many as it left | `set_garbage_collector_min_values` |
+| bytes created since the last collection | 32 MB, or as many as it left | `set_garbage_collector_min_bytes` |
+| time since the last collection | 120 seconds; zero collects always | `set_garbage_collector_interval` |
+
+The first two use the larger of the two numbers, so a program with a lot of
+live data does not collect all the time.
+
+Bytes are an estimate made when a value is created: the text of a string, the
+items of a vector, the entries of a map, the fields of an object, and a fixed
+cost. What a value grows afterwards (a vector that gets more items) is not seen
+then; the next collection counts the size of everything it leaves.
+
+`env.mark_and_sweep()` collects at once and also starts the counts again.
+
+A collection keeps what is reachable from the active threads and from
+`env.pinned()`. The core pins the globals of a loaded program and what is
+registered on a unit, for as long as the environment lives. Anything else that
+only the host refers to must be pinned (`env.pinned_mut().insert(ptr)`) before
+Fire code runs again: a value created by the host, the function a hook returns,
+the result of a previous run, or the function of `load_function_from_source` if
+it is not run right away.

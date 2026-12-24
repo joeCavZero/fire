@@ -2,9 +2,12 @@ use crate::core::boxed::*;
 use crate::core::cell::*;
 use crate::core::colour::*;
 use crate::core::env::*;
+use crate::core::frame::*;
 use crate::core::function::*;
 use crate::core::instruction::*;
+use crate::core::map::*;
 use crate::core::operation::*;
+use crate::core::position::*;
 use crate::core::thread::*;
 use crate::core::typing::*;
 use crate::core::utils::*;
@@ -14,17 +17,66 @@ pub trait FireGarbageCollectable {
     fn mark_and_sweep(&mut self);
 }
 
+/// What a heap slot costs whatever it holds: the value itself, its key and the
+/// table around them.
+const VALUE_COST: usize = std::mem::size_of::<(FireHeapPtr, FireColouredValue)>();
+
+/// What a key costs in the tables of objects, types and modules.
+const NAME_COST: usize = std::mem::size_of::<FireNamePoolPtr>();
+
+const CELL_COST: usize = std::mem::size_of::<FireBindedCell>();
+
+/// A cheap estimate of the bytes a value takes, without following references.
+/// It only looks at lengths, so it does not count, for example, the text of
+/// the keys of a map.
+pub(crate) fn estimated_size(value: &FireValue) -> usize {
+    let content = match value {
+        FireValue::Cell(_) => 0,
+
+        FireValue::Box(value) => match value {
+            FireBox::String(text) => text.len(),
+            FireBox::Vector(vector) => vector.values.len() * CELL_COST,
+            // The key is stored twice: with its entry and in the index.
+            FireBox::Map(map) => map.len() * (2 * std::mem::size_of::<FireMapKey>() + CELL_COST),
+            FireBox::Object(object) => object.fields.len() * (NAME_COST + CELL_COST),
+            FireBox::Module(module) => module.members.len() * (NAME_COST + CELL_COST),
+            FireBox::Type(FireType::Custom(custom)) => {
+                custom.fields.len() * (NAME_COST + CELL_COST)
+            }
+            FireBox::Type(_) => 0,
+            FireBox::Thread(thread) => {
+                thread.stack.len() * CELL_COST
+                    + thread.frames.len() * std::mem::size_of::<FireFrame>()
+            }
+            FireBox::Function(FireFunction::Bytecode(function)) => {
+                bytecode_size(function.bytecode.len())
+            }
+            FireBox::Operation(FireOperation::Bytecode(operation)) => {
+                bytecode_size(operation.bytecode.len())
+            }
+            FireBox::Function(FireFunction::Native(_))
+            | FireBox::Operation(FireOperation::Native(_)) => 0,
+        },
+    };
+
+    VALUE_COST + content
+}
+
+fn bytecode_size(instructions: usize) -> usize {
+    instructions * (std::mem::size_of::<FireInstruction>() + std::mem::size_of::<FirePosition>())
+}
+
 impl FireGarbageCollectable for FireEnv {
     fn mark_and_sweep(&mut self) {
         paint_all_red(self);
 
         let roots = collect_roots(self);
 
-        for root in roots {
-            mark_ptr(self, root);
-        }
+        mark(self, roots);
 
-        sweep(self);
+        let (values, bytes) = sweep(self);
+
+        self.record_collection(values, bytes);
     }
 }
 
@@ -48,38 +100,44 @@ fn collect_roots(env: &FireEnv) -> Vec<FireHeapPtr> {
     roots
 }
 
-fn mark_ptr(env: &mut FireEnv, ptr: FireHeapPtr) {
-    let children = {
+/// Marks everything reachable from `pending`. The values still to visit are
+/// kept here and not on the native stack, so a long chain of values cannot
+/// overflow it.
+fn mark(env: &mut FireEnv, mut pending: Vec<FireHeapPtr>) {
+    while let Some(ptr) = pending.pop() {
         let heap_value = match env.get_coloured_heap_mut(ptr) {
             Some(value) => value,
-            None => return,
+            None => continue,
         };
 
         if heap_value.colour == FireColour::Black {
-            return;
+            continue;
         }
 
         heap_value.colour = FireColour::Black;
 
-        collect_children(&heap_value.value)
-    };
-
-    for child in children {
-        mark_ptr(env, child);
+        collect_value_children(&heap_value.value, &mut pending);
     }
 }
 
-fn collect_children(value: &FireValue) -> Vec<FireHeapPtr> {
-    let mut children = Vec::new();
+/// Frees what was not marked; returns how many values are left and their
+/// estimated size, which includes what they grew since they were created.
+fn sweep(env: &mut FireEnv) -> (usize, usize) {
+    let mut values = 0;
+    let mut bytes = 0;
 
-    collect_value_children(value, &mut children);
+    env.heap_mut().retain(|_, heap_value| {
+        let survives = heap_value.colour == FireColour::Black;
 
-    children
-}
+        if survives {
+            values += 1;
+            bytes += estimated_size(&heap_value.value);
+        }
 
-fn sweep(env: &mut FireEnv) {
-    env.heap_mut()
-        .retain(|_, heap_value| heap_value.colour == FireColour::Black);
+        survives
+    });
+
+    (values, bytes)
 }
 
 fn collect_value_children(value: &FireValue, children: &mut Vec<FireHeapPtr>) {

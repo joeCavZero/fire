@@ -10,6 +10,7 @@ use crate::core::error::*;
 use crate::core::frame::*;
 use crate::core::function::*;
 use crate::core::garbage_collector::*;
+use crate::core::operation::*;
 use crate::core::position::*;
 use crate::core::runtime::*;
 use crate::core::thread::*;
@@ -22,12 +23,28 @@ use crate::lexer::*;
 use crate::optimizer::*;
 use crate::parser::*;
 
+const DEFAULT_COLLECTOR_VALUES: usize = 100_000;
+const DEFAULT_COLLECTOR_BYTES: usize = 32 * 1024 * 1024;
+const DEFAULT_MAX_FRAMES: usize = 10_000;
+
+/// How many callers an error that leaves a thread names, innermost first.
+const MAX_CALL_POSITIONS: usize = 50;
+
 pub struct FireEnv {
     heap: HashMap<FireHeapPtr, FireColouredValue>,
     name_pool: HashMap<FireNamePoolPtr, String>,
     active_threads: HashSet<FireHeapPtr>,
     pinned: HashSet<FireHeapPtr>,
     garbage_collector_interval: std::time::Duration,
+    garbage_collector_min_values: usize,
+    garbage_collector_min_bytes: usize,
+    /// Values, and their estimated bytes, created since the last collection.
+    created_values: usize,
+    created_bytes: usize,
+    /// What the last collection left.
+    surviving_values: usize,
+    surviving_bytes: usize,
+    max_frames: usize,
     next_heap_ptr: usize,
     custom_access_cache: HashMap<FireNamePoolPtr, FireHeapPtr>,
     map_methods: HashMap<&'static str, FireHeapPtr>,
@@ -43,6 +60,13 @@ impl FireEnv {
             name_pool: HashMap::new(),
             pinned: HashSet::new(),
             garbage_collector_interval: std::time::Duration::from_secs(120),
+            garbage_collector_min_values: DEFAULT_COLLECTOR_VALUES,
+            garbage_collector_min_bytes: DEFAULT_COLLECTOR_BYTES,
+            created_values: 0,
+            created_bytes: 0,
+            surviving_values: 0,
+            surviving_bytes: 0,
+            max_frames: DEFAULT_MAX_FRAMES,
             active_threads: HashSet::new(),
             next_heap_ptr: 0,
             custom_access_cache: HashMap::new(),
@@ -72,8 +96,45 @@ impl FireEnv {
         }
     }
 
+    /// The scheduler collects when this much time has passed since it last did
+    /// (120 seconds by default; zero collects on every turn), or earlier, see
+    /// `set_garbage_collector_min_values` and `set_garbage_collector_min_bytes`.
     pub fn set_garbage_collector_interval(&mut self, interval: std::time::Duration) {
         self.garbage_collector_interval = interval;
+    }
+
+    /// The scheduler collects when the values created since the last
+    /// collection reach this number (100 thousand by default) and the number
+    /// of values that collection left.
+    pub fn set_garbage_collector_min_values(&mut self, values: usize) {
+        self.garbage_collector_min_values = values;
+    }
+
+    /// The scheduler collects when the bytes created since the last collection
+    /// reach this number (32 MB by default) and the bytes that collection left.
+    /// Sizes are estimated when a value is created; what it grows afterwards
+    /// only counts once a collection finds it alive.
+    pub fn set_garbage_collector_min_bytes(&mut self, bytes: usize) {
+        self.garbage_collector_min_bytes = bytes;
+    }
+
+    fn created_enough_to_collect(&self) -> bool {
+        self.created_values >= self.garbage_collector_min_values.max(self.surviving_values)
+            || self.created_bytes >= self.garbage_collector_min_bytes.max(self.surviving_bytes)
+    }
+
+    /// Called at the end of every collection with what it left.
+    pub(crate) fn record_collection(&mut self, values: usize, bytes: usize) {
+        self.created_values = 0;
+        self.created_bytes = 0;
+        self.surviving_values = values;
+        self.surviving_bytes = bytes;
+    }
+
+    /// The most calls that can be in progress on one thread (10 thousand by
+    /// default). One more fails with `FireError::StackOverflow`.
+    pub fn set_max_frames(&mut self, frames: usize) {
+        self.max_frames = frames;
     }
 
     pub fn heap(&self) -> &HashMap<FireHeapPtr, FireColouredValue> {
@@ -191,6 +252,12 @@ impl FireEnv {
             Err(e) => return Err(e),
         };
 
+        // The host reaches these through the unit, by name and at any time, so
+        // they must outlive the runs in which no thread refers to them.
+        self.pinned.extend(unit.init());
+        self.pinned
+            .extend(unit.globals().values().map(|global| *global.value()));
+
         Ok(unit)
     }
 
@@ -238,7 +305,7 @@ impl FireEnv {
         let mut last_gc = std::time::Instant::now();
 
         loop {
-            if last_gc.elapsed() >= gc_interval {
+            if self.created_enough_to_collect() || last_gc.elapsed() >= gc_interval {
                 self.mark_and_sweep();
                 last_gc = std::time::Instant::now();
             }
@@ -303,11 +370,18 @@ impl FireEnv {
                             }
 
                             Err(e) => {
+                                let e = self.with_call_positions(thread_ptr, e);
+
                                 {
                                     let thread = match self.get_thread_mut(thread_ptr) {
                                         Ok(v) => v,
                                         Err(e) => return Err(e),
                                     };
+
+                                    // It never runs again: do not keep alive
+                                    // what its calls were using.
+                                    thread.frames = Vec::new();
+                                    thread.stack = Vec::new();
 
                                     thread.result = FireThreadResult::Failed(Box::new(e.clone()));
                                     thread.state = FireThreadState::Failed;
@@ -438,6 +512,9 @@ impl FireEnv {
     }
 
     pub fn create_heap_value(&mut self, value: FireValue) -> FireHeapPtr {
+        self.created_values = self.created_values.saturating_add(1);
+        self.created_bytes = self.created_bytes.saturating_add(estimated_size(&value));
+
         let value_ptr = self.next_heap_ptr();
         self.heap.insert(value_ptr, FireColoured::new(value));
         value_ptr
@@ -920,6 +997,11 @@ impl FireEnv {
         is_try: bool,
         position: Option<FirePosition>,
     ) -> Result<(), FireError> {
+        match self.check_frames_limit(thread) {
+            Ok(()) => {}
+            Err(e) => return Err(e),
+        }
+
         let stack_len = match self.get_thread_stack_len(thread) {
             Ok(v) => v,
             Err(e) => return Err(e),
@@ -1165,46 +1247,129 @@ impl FireEnv {
         }
     }
 
+    /// Goes back to the innermost `try` in progress, leaving a failed result
+    /// for it on the stack. Returns false, and keeps every frame, when there is
+    /// none: the frames tell who called the code that failed.
     pub fn recover_thread_try_error(&mut self, thread: FireHeapPtr) -> Result<bool, FireError> {
-        match self.get_heap_mut(thread) {
-            Some(FireValue::Box(FireBox::Thread(thread))) => {
-                let mut try_frame = None;
+        let thread = match self.get_thread_mut(thread) {
+            Ok(thread) => thread,
+            Err(e) => return Err(e),
+        };
 
-                // Frames below the innermost native call floor belong to the
-                // code that called the native function: never unwind them
-                // from inside the nested call.
-                let floor = thread.native_call_floors.last().copied().unwrap_or(0);
+        // Frames below the innermost native call floor belong to the code that
+        // called the native function: never unwind them from inside the nested
+        // call.
+        let floor = thread.native_call_floor();
 
-                while thread.frames.len() > floor {
-                    let frame = match thread.frames.pop() {
-                        Some(frame) => frame,
-                        None => break,
-                    };
+        let try_index = match thread.frames.iter().rposition(|frame| frame.is_try) {
+            Some(index) if index >= floor => index,
+            _ => return Ok(false),
+        };
 
-                    if frame.is_try {
-                        try_frame = Some(frame);
-                        break;
-                    }
-                }
+        let base = thread.frames[try_index].base;
 
-                match try_frame {
-                    Some(frame) => {
-                        thread.stack.truncate(frame.base);
+        thread.frames.truncate(try_index);
+        thread.stack.truncate(base);
+        thread.stack.push(FireBinded::Mutable(FireCell::Nil));
+        thread
+            .stack
+            .push(FireBinded::Mutable(FireCell::Bool(false)));
 
-                        thread.stack.push(FireBinded::Mutable(FireCell::Nil));
+        Ok(true)
+    }
 
-                        thread
-                            .stack
-                            .push(FireBinded::Mutable(FireCell::Bool(false)));
+    /// `error`, which no `try` handled, inside one `PositionedError` for each
+    /// call in progress on `thread`, the innermost call in the innermost one.
+    /// Only the calls above the native call floor count, and at most
+    /// `MAX_CALL_POSITIONS` of them.
+    pub(crate) fn with_call_positions(&self, thread: FireHeapPtr, error: FireError) -> FireError {
+        let thread = match self.get_thread(thread) {
+            Ok(thread) => thread,
+            Err(_) => return error,
+        };
 
-                        Ok(true)
-                    }
+        thread
+            .frames
+            .iter()
+            .skip(thread.native_call_floor())
+            .rev()
+            .take(MAX_CALL_POSITIONS)
+            .filter_map(|frame| frame.call_position.clone())
+            .fold(error, FireError::new_positioned_error)
+    }
 
-                    None => Ok(false),
-                }
-            }
-            Some(_) => Err(FireError::ExpectedThread),
-            None => Err(FireError::ThreadNotFound(thread)),
+    /// Makes `thread` wait for the thread `target` and marks the native call
+    /// it is running to be made again when it wakes up.
+    pub(crate) fn wait_for_thread(
+        &mut self,
+        thread: FireHeapPtr,
+        target: FireHeapPtr,
+    ) -> Result<(), FireError> {
+        if thread == target {
+            return Err(FireError::InvalidState(
+                "a thread cannot wait for itself".to_string(),
+            ));
+        }
+
+        match self.get_thread(target) {
+            Ok(_) => {}
+            Err(e) => return Err(e),
+        }
+
+        // Hooks are called directly by an instruction, without a frame.
+        let in_native_call = match self.get_thread_latest_frame(thread) {
+            Ok(frame) => matches!(
+                self.get_heap(frame.procedure),
+                Some(FireValue::Box(
+                    FireBox::Function(FireFunction::Native(_))
+                        | FireBox::Operation(FireOperation::Native(_))
+                ))
+            ),
+            Err(e) => return Err(e),
+        };
+
+        let thread = match self.get_thread_mut(thread) {
+            Ok(thread) => thread,
+            Err(e) => return Err(e),
+        };
+
+        // No scheduler runs until the native function returns, so the other
+        // thread would never finish.
+        if !thread.native_call_floors.is_empty() {
+            return Err(FireError::InvalidState(
+                "cannot wait for a thread inside a function called by native code: no other thread runs until it returns"
+                    .to_string(),
+            ));
+        }
+
+        if !in_native_call {
+            return Err(FireError::InvalidState(
+                "only a native function or operation can wait for a thread, not a hook".to_string(),
+            ));
+        }
+
+        thread.state = FireThreadState::Waiting(target);
+        thread.repeat_native_call = true;
+
+        Ok(())
+    }
+
+    /// Whether the native call `thread` just made has to be repeated; the mark
+    /// is cleared.
+    pub(crate) fn take_repeat_native_call(
+        &mut self,
+        thread: FireHeapPtr,
+    ) -> Result<bool, FireError> {
+        self.get_thread_mut(thread)
+            .map(|thread| std::mem::take(&mut thread.repeat_native_call))
+    }
+
+    /// Fails if one more call on `thread` would pass the limit.
+    pub(crate) fn check_frames_limit(&self, thread: FireHeapPtr) -> Result<(), FireError> {
+        match self.get_thread(thread) {
+            Ok(thread) if thread.frames.len() >= self.max_frames => Err(FireError::StackOverflow),
+            Ok(_) => Ok(()),
+            Err(e) => Err(e),
         }
     }
 
@@ -1452,11 +1617,28 @@ impl FireEnv {
         args: Vec<FireBindedCell>,
         position_id: usize,
     ) -> Result<FireBindedCell, FireError> {
-        let (function_ptr, unit) =
-            match self.load_function_from_source_using(source, using_unit, position_id) {
-                Ok(result) => result,
-                Err(e) => return Err(e),
-            };
+        // Loading runs the source, which may collect; nothing else refers to
+        // the arguments yet.
+        let mut added_pins = Vec::new();
+
+        for arg in &args {
+            if let FireCell::Reference(ptr) = arg.value() {
+                if self.pinned.insert(*ptr) {
+                    added_pins.push(*ptr);
+                }
+            }
+        }
+
+        let loaded = self.load_function_from_source_using(source, using_unit, position_id);
+
+        for ptr in added_pins {
+            self.pinned.remove(&ptr);
+        }
+
+        let (function_ptr, unit) = match loaded {
+            Ok(result) => result,
+            Err(e) => return Err(e),
+        };
 
         match self.run_isolated_with_args(function_ptr, &unit, args) {
             Ok(result) => Ok(result),

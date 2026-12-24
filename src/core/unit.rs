@@ -629,7 +629,7 @@ impl FireUnit {
         )));
         let ptr = env.create_heap_value(FireValue::Cell(FireCell::Reference(ptr)));
 
-        self.insert_global(name_ptr, FireBinded::Mutable(ptr));
+        self.register_global(env, name_ptr, FireBinded::Mutable(ptr));
 
         Ok(())
     }
@@ -648,7 +648,7 @@ impl FireUnit {
             FireFunction::new_native(function),
         )));
 
-        self.insert_global(name_ptr, FireBinded::Immutable(ptr));
+        self.register_global(env, name_ptr, FireBinded::Immutable(ptr));
 
         Ok(())
     }
@@ -668,7 +668,7 @@ impl FireUnit {
         )));
         let ptr = env.create_heap_value(FireValue::Cell(FireCell::Reference(ptr)));
 
-        self.insert_global(name_ptr, FireBinded::Mutable(ptr));
+        self.register_global(env, name_ptr, FireBinded::Mutable(ptr));
 
         Ok(())
     }
@@ -687,9 +687,21 @@ impl FireUnit {
             FireOperation::new_native(operation),
         )));
 
-        self.insert_global(name_ptr, FireBinded::Immutable(ptr));
+        self.register_global(env, name_ptr, FireBinded::Immutable(ptr));
 
         Ok(())
+    }
+
+    /// Adds a global whose value only this unit refers to until a program uses
+    /// it: pinned, so a collection before that does not free it.
+    fn register_global(
+        &mut self,
+        env: &mut FireEnv,
+        name: FireNamePoolPtr,
+        ptr: FireBindedHeapPtr,
+    ) {
+        env.pinned_mut().insert(*ptr.value());
+        self.insert_global(name, ptr);
     }
 
     pub fn remove_global(&mut self, name: FireNamePoolPtr) -> Option<FireBindedHeapPtr> {
@@ -731,7 +743,7 @@ impl FireUnit {
         let module_ptr = unit.create_module_heap(env);
         let ptr = env.create_heap_value(FireValue::Cell(FireCell::Reference(module_ptr)));
 
-        self.insert_global(name_ptr, FireBinded::Mutable(ptr));
+        self.register_global(env, name_ptr, FireBinded::Mutable(ptr));
 
         Ok(())
     }
@@ -745,7 +757,7 @@ impl FireUnit {
         let name_ptr = env.ensure_pooled_name_ptr(name.to_string());
         let module_ptr = unit.create_module_heap(env);
 
-        self.insert_global(name_ptr, FireBinded::Immutable(module_ptr));
+        self.register_global(env, name_ptr, FireBinded::Immutable(module_ptr));
 
         Ok(())
     }
@@ -767,7 +779,7 @@ impl FireUnit {
             }
         };
 
-        self.insert_global(name_ptr, FireBinded::Mutable(ptr));
+        self.register_global(env, name_ptr, FireBinded::Mutable(ptr));
 
         Ok(())
     }
@@ -781,7 +793,7 @@ impl FireUnit {
         let name_ptr = env.ensure_pooled_name_ptr(name.to_string());
         let ptr = env.create_heap_value(value);
 
-        self.insert_global(name_ptr, FireBinded::Immutable(ptr));
+        self.register_global(env, name_ptr, FireBinded::Immutable(ptr));
 
         Ok(())
     }
