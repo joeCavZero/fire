@@ -149,17 +149,109 @@ fn the_parser_functions_return_the_same_diagnostic() {
 }
 
 #[test]
-fn tab_indented_lines_have_a_line_but_no_column() {
-    let error = load_script("func f() {\n\treturn 1\n}");
+fn tab_indented_lines_have_a_column() {
+    let error = load_script("func f() {\n\treturn 1\n\t}");
     let diagnostic = single(&error);
 
-    assert_eq!(diagnostic.line(), Some(2));
-    assert_eq!(diagnostic.column(), None);
-    assert_eq!(diagnostic.span(), None);
+    assert_eq!(diagnostic.span(), span(2, 9, 10));
     assert_eq!(
         diagnostic.to_string(),
-        "2: missing ';' after return statement: expected ';', found '}'"
+        "2:9: missing ';' after return statement: expected ';', found '}'"
     );
+}
+
+// ---------------------------------------------------------------- tabs
+
+/// The (line, column, length) of every token of `source`.
+fn positions(source: &str) -> Vec<(usize, Option<usize>, Option<usize>)> {
+    match lex_source(source.to_string(), SOURCE_ID) {
+        Ok(tokens) => tokens
+            .iter()
+            .map(|token| {
+                let position = &token.position;
+                (position.line, position.column, position.length)
+            })
+            .collect(),
+        Err(e) => panic!("expected {:?} to lex, got {:?}", source, e),
+    }
+}
+
+fn at(line: usize, column: usize, length: usize) -> (usize, Option<usize>, Option<usize>) {
+    (line, Some(column), Some(length))
+}
+
+#[test]
+fn a_tab_separates_words() {
+    assert_eq!(
+        positions("var\tx = 1;"),
+        vec![
+            at(1, 1, 3),
+            at(1, 5, 1),
+            at(1, 7, 1),
+            at(1, 9, 1),
+            at(1, 10, 1)
+        ]
+    );
+    assert_eq!(
+        positions("return\tabc\t;"),
+        vec![at(1, 1, 6), at(1, 8, 3), at(1, 12, 1)]
+    );
+
+    let source = "var\tx = 1;\nreturn\tx;";
+    match FireEnv::new().load_script_from_source(SOURCE_ID, source) {
+        Ok(_) => {}
+        Err(e) => panic!("expected {:?} to load, got {}", source, e),
+    }
+}
+
+#[test]
+fn a_tab_counts_as_one_column() {
+    // At the start of a line, and in the middle of one.
+    assert_eq!(
+        positions("a\n\t\tbc\t\t12\n d"),
+        vec![at(1, 1, 1), at(2, 3, 2), at(2, 7, 2), at(3, 2, 1)]
+    );
+}
+
+#[test]
+fn tabs_in_comments_count_as_one_column() {
+    // After a comment, inside it, and after its line break.
+    assert_eq!(positions("a/* c */\tbc"), vec![at(1, 1, 1), at(1, 10, 2)]);
+    assert_eq!(positions("/*\tc\t*/ bc"), vec![at(1, 9, 2)]);
+    assert_eq!(positions("/*\t\n\tc */\tbc"), vec![at(2, 7, 2)]);
+    assert_eq!(
+        positions("a\t//\tc\t\n\tbc"),
+        vec![at(1, 1, 1), at(2, 2, 2)]
+    );
+}
+
+#[test]
+fn tabs_in_strings_are_kept_and_count_as_one_column() {
+    // The length of a string token includes its quotes.
+    assert_eq!(positions("\t\"a\tb\"\tcd"), vec![at(1, 2, 5), at(1, 8, 2)]);
+    assert_eq!(
+        positions("\"\t\n\tb\"\tcd"),
+        vec![(1, Some(1), None), at(2, 5, 2)]
+    );
+
+    let tokens = lex_source("\"a\tb\"".to_string(), SOURCE_ID).unwrap();
+    assert!(
+        matches!(&tokens[0].value, FireToken::StringLiteral(text) if text == "a\tb"),
+        "{:?}",
+        tokens[0].value
+    );
+}
+
+#[test]
+fn errors_after_a_tab_point_at_the_token() {
+    let error = load_script("var x =\t300b;");
+    assert_eq!(single(&error).span(), span(1, 9, 13));
+
+    let error = load_script("const c = 1;\n\t/*\t*/\tc = \"\t\";");
+    let diagnostic = single(&error);
+    assert_eq!(diagnostic.message, "cannot assign to 'c'");
+    assert_eq!(diagnostic.line(), Some(2));
+    assert_eq!(diagnostic.column(), Some(8));
 }
 
 // ---------------------------------------------------------------- lexical

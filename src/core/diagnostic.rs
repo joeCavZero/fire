@@ -68,7 +68,8 @@ impl FireDiagnostic {
         self.position.as_ref().map(|position| position.line)
     }
 
-    /// The column, counted from 1 (`None` on lines indented with tabs).
+    /// The column, counted from 1, a tab counting as 1 character (`None` when
+    /// the position was not built from a token).
     pub fn column(&self) -> Option<usize> {
         self.position.as_ref().and_then(|position| position.column)
     }

@@ -14,7 +14,7 @@ pub fn lex_source(source: String, id: usize) -> Result<Vec<FirePositionedToken>,
     let mut ptokens: Vec<FirePositionedToken> = Vec::new();
     let mut err_to_return: Option<FireError> = None;
     lex_source_fn(source, |res, line, column, length| {
-        let pos = FirePosition::new(id, line, column).with_length(length);
+        let pos = FirePosition::new(id, line, Some(column)).with_length(length);
 
         match res {
             LexerCallbackResponse::Token(t) => {
@@ -43,7 +43,7 @@ pub fn lex_source(source: String, id: usize) -> Result<Vec<FirePositionedToken>,
 
 fn lex_source_fn<F>(source: String, mut f: F)
 where
-    F: FnMut(LexerCallbackResponse, usize, Option<usize>, Option<usize>),
+    F: FnMut(LexerCallbackResponse, usize, usize, Option<usize>),
 {
     let mut special_tokens = vec![
         "=", ".", "..", "...", ":", ";", ",", "(", ")", "{", "}", "[", "]", "<", ">", "<=", ">=",
@@ -55,6 +55,7 @@ where
     const LINE_COMMENT: &str = "//";
     const MULTI_LINE_COMMENT: (&str, &str) = ("/*", "*/");
     const SPACE: char = ' ';
+    const TAB: char = '\t';
     const NEW_LINE: char = '\n';
     const SCAPE_CHARACTER: char = '\\';
 
@@ -67,12 +68,10 @@ where
     let mut i: usize = 0;
 
     let mut actual_line: usize = 1;
-    let mut actual_column: Option<usize> = Some(1);
-
-    let mut line_has_tab_indent = false;
+    let mut actual_column: usize = 1;
 
     let mut token_acc = String::new();
-    let mut token_start_column: Option<usize> = Some(1);
+    let mut token_start_column: usize = 1;
 
     while i < bytes_len {
         let ch = src[i..].chars().next().unwrap_or('\0');
@@ -82,86 +81,50 @@ where
             token_start_column = actual_column;
         }
 
-        if ch == '\t' {
-            line_has_tab_indent = true;
-            actual_column = None;
-            i += ch_len;
-            continue;
-        }
-
         if ch == NEW_LINE {
-            flush_token(
-                &mut token_acc,
-                token_start_column,
-                line_has_tab_indent,
-                actual_line,
-                &mut f,
-            );
-            token_start_column = Some(1);
+            flush_token(&mut token_acc, token_start_column, actual_line, &mut f);
+            token_start_column = 1;
             token_acc.clear();
             actual_line += 1;
-            actual_column = Some(1);
-            line_has_tab_indent = false;
+            actual_column = 1;
             i += ch_len;
             continue;
         }
 
-        if ch == SPACE {
-            flush_token(
-                &mut token_acc,
-                token_start_column,
-                line_has_tab_indent,
-                actual_line,
-                &mut f,
-            );
+        if ch == SPACE || ch == TAB {
+            flush_token(&mut token_acc, token_start_column, actual_line, &mut f);
             token_start_column = actual_column;
-            bump_col(&mut actual_column, 1);
+            actual_column += 1;
             i += ch_len;
             continue;
         }
 
         if starts_with_at(&src, i, LINE_COMMENT) {
-            flush_token(
-                &mut token_acc,
-                token_start_column,
-                line_has_tab_indent,
-                actual_line,
-                &mut f,
-            );
+            flush_token(&mut token_acc, token_start_column, actual_line, &mut f);
             token_acc.clear();
             token_start_column = actual_column;
 
             i += LINE_COMMENT.len();
-            bump_col(&mut actual_column, LINE_COMMENT.len());
+            actual_column += LINE_COMMENT.len();
 
             while i < bytes_len {
                 let c = src[i..].chars().next().unwrap_or('\0');
                 let l = c.len_utf8();
                 i += l;
 
-                if c == '\t' {
-                    line_has_tab_indent = true;
-                    actual_column = None;
-                } else if c == NEW_LINE {
+                if c == NEW_LINE {
                     actual_line += 1;
-                    actual_column = Some(1);
-                    line_has_tab_indent = false;
+                    actual_column = 1;
                     break;
                 } else {
-                    bump_col(&mut actual_column, 1);
+                    actual_column += 1;
                 }
             }
             continue;
         }
 
         if starts_with_at(&src, i, MULTI_LINE_COMMENT.0) {
-            flush_token(
-                &mut token_acc,
-                token_start_column,
-                line_has_tab_indent,
-                actual_line,
-                &mut f,
-            );
+            flush_token(&mut token_acc, token_start_column, actual_line, &mut f);
             token_acc.clear();
             token_start_column = actual_column;
 
@@ -178,40 +141,20 @@ where
             }
 
             let consumed = &src[start..i.min(bytes_len)];
-            advance_position_by_str(
-                consumed,
-                &mut actual_line,
-                &mut actual_column,
-                &mut line_has_tab_indent,
-            );
+            advance_position_by_str(consumed, &mut actual_line, &mut actual_column);
             continue;
         }
 
         if let Some((open, close)) = find_separator_at(&src, i, &string_separators) {
-            flush_token(
-                &mut token_acc,
-                token_start_column,
-                line_has_tab_indent,
-                actual_line,
-                &mut f,
-            );
+            flush_token(&mut token_acc, token_start_column, actual_line, &mut f);
             token_acc.clear();
 
             let start_line = actual_line;
-            let start_col = if line_has_tab_indent {
-                None
-            } else {
-                actual_column
-            };
+            let start_col = actual_column;
 
             if let Some(end) = read_delimited_end(&src, i, open, close, SCAPE_CHARACTER) {
                 let consumed = &src[i..end];
-                advance_position_by_str(
-                    consumed,
-                    &mut actual_line,
-                    &mut actual_column,
-                    &mut line_has_tab_indent,
-                );
+                advance_position_by_str(consumed, &mut actual_line, &mut actual_column);
 
                 let inner = &src[i + open.len()..end - close.len()];
                 let mut content = unescape_string(inner, SCAPE_CHARACTER);
@@ -229,12 +172,7 @@ where
                 continue;
             } else {
                 let consumed = &src[i..];
-                advance_position_by_str(
-                    consumed,
-                    &mut actual_line,
-                    &mut actual_column,
-                    &mut line_has_tab_indent,
-                );
+                advance_position_by_str(consumed, &mut actual_line, &mut actual_column);
 
                 let inner = &src[i + open.len()..];
                 let mut content = unescape_string(inner, SCAPE_CHARACTER);
@@ -254,11 +192,7 @@ where
         if token_acc.is_empty() {
             match read_number_at(&src, i) {
                 Some((num, consumed)) => {
-                    let col = if line_has_tab_indent {
-                        None
-                    } else {
-                        actual_column
-                    };
+                    let col = actual_column;
                     f(
                         LexerCallbackResponse::Token(num.clone()),
                         actual_line,
@@ -267,7 +201,7 @@ where
                     );
 
                     i += consumed;
-                    bump_col(&mut actual_column, num.chars().count());
+                    actual_column += num.chars().count();
                     continue;
                 }
                 None => {}
@@ -275,20 +209,10 @@ where
         }
 
         if let Some(tok) = find_special_at(&src, i, &special_tokens) {
-            flush_token(
-                &mut token_acc,
-                token_start_column,
-                line_has_tab_indent,
-                actual_line,
-                &mut f,
-            );
+            flush_token(&mut token_acc, token_start_column, actual_line, &mut f);
             token_acc.clear();
 
-            let col = if line_has_tab_indent {
-                None
-            } else {
-                actual_column
-            };
+            let col = actual_column;
             f(
                 LexerCallbackResponse::Token(tok.to_string()),
                 actual_line,
@@ -297,28 +221,16 @@ where
             );
 
             i += tok.len();
-            bump_col(&mut actual_column, tok.len());
+            actual_column += tok.len();
             continue;
         }
 
         token_acc.push(ch);
-        bump_col(&mut actual_column, 1);
+        actual_column += 1;
         i += ch_len;
     }
 
-    flush_token(
-        &mut token_acc,
-        token_start_column,
-        line_has_tab_indent,
-        actual_line,
-        &mut f,
-    );
-}
-
-fn bump_col(col: &mut Option<usize>, n: usize) {
-    if let Some(c) = *col {
-        *col = Some(c + n);
-    }
+    flush_token(&mut token_acc, token_start_column, actual_line, &mut f);
 }
 
 fn starts_with_at(s: &str, idx: usize, pat: &str) -> bool {
@@ -390,43 +302,25 @@ fn read_delimited_end(
     None
 }
 
-fn advance_position_by_str(
-    consumed: &str,
-    line: &mut usize,
-    col: &mut Option<usize>,
-    line_has_tab_indent: &mut bool,
-) {
+fn advance_position_by_str(consumed: &str, line: &mut usize, col: &mut usize) {
     for ch in consumed.chars() {
         if ch == '\n' {
             *line += 1;
-            *col = Some(1);
-            *line_has_tab_indent = false;
-        } else if ch == '\t' {
-            *line_has_tab_indent = true;
-            *col = None;
+            *col = 1;
         } else {
-            bump_col(col, 1);
+            *col += 1;
         }
     }
 }
 
-fn flush_token<F>(
-    token_acc: &mut String,
-    token_start_column: Option<usize>,
-    line_has_tab_indent: bool,
-    actual_line: usize,
-    f: &mut F,
-) where
-    F: FnMut(LexerCallbackResponse, usize, Option<usize>, Option<usize>),
+fn flush_token<F>(token_acc: &mut String, token_start_column: usize, actual_line: usize, f: &mut F)
+where
+    F: FnMut(LexerCallbackResponse, usize, usize, Option<usize>),
 {
     if token_acc.is_empty() {
         return;
     }
-    let col = if line_has_tab_indent {
-        None
-    } else {
-        token_start_column
-    };
+    let col = token_start_column;
     let tok = std::mem::take(token_acc);
     let length = tok.chars().count();
     f(

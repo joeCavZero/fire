@@ -3,8 +3,9 @@ pub struct FirePosition {
     /// The source id the host passed when loading the source (`position_id`).
     pub id: usize,
     pub line: usize,
-    /// Column of the first character, counted from 1. `None` on lines indented
-    /// with tabs.
+    /// Column of the first character, counted from 1. Every character
+    /// counts as 1, tabs included. `None` for positions not built from a
+    /// token.
     pub column: Option<usize>,
     /// How many characters of the line the token at this position covers,
     /// when the lexer knows it (`None` for tokens spanning several lines and

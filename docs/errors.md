@@ -25,7 +25,7 @@ for runtime errors, which are not diagnostics).
 | `position`       | `Option<FirePosition>`: always set for lexical and syntax errors     |
 | `source_id()`    | the `position_id` the host passed when loading the source            |
 | `line()`         | counted from 1                                                       |
-| `column()`       | counted from 1; `None` on lines indented with tabs                   |
+| `column()`       | counted from 1, a tab counts as 1 character; `None` when the position was not built from a token |
 | `span()`         | `Option<FireSpan>`: `source_id`, `line`, `start_column..end_column` (end exclusive) of the token the diagnostic points at, when its column and length are known |
 | `text()`         | `message: detail`                                                    |
 | `render(name)`   | `name:line:column: message: detail`                                 |
