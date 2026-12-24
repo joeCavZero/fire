@@ -1012,6 +1012,8 @@ fn execute_binary_numeric_operation(
     }
 }
 
+/// Calls the function the host's hook gives for these operands. A hook that
+/// gives no function is an error.
 fn execute_custom_binary_operation(
     env: &mut FireEnv,
     thread: FireHeapPtr,
@@ -1020,6 +1022,36 @@ fn execute_custom_binary_operation(
     instruction_position: FirePosition,
     function: FireNativeFunction,
 ) -> Result<(), FireError> {
+    match try_custom_binary_operation(
+        env,
+        thread,
+        unit,
+        instruction.clone(),
+        instruction_position,
+        function,
+    ) {
+        Ok(true) => Ok(()),
+
+        Ok(false) => Err(FireError::CannotCallValue(
+            "custom binary operation expected callable".to_string(),
+        )
+        .push(FireError::InvalidInstruction(instruction))),
+
+        Err(e) => Err(e),
+    }
+}
+
+/// Like `execute_custom_binary_operation`, but the hook may give nil when it
+/// has nothing for these operands: the result is then `false` and the operands
+/// stay on the stack.
+fn try_custom_binary_operation(
+    env: &mut FireEnv,
+    thread: FireHeapPtr,
+    unit: &FireUnit,
+    instruction: FireInstruction,
+    instruction_position: FirePosition,
+    function: FireNativeFunction,
+) -> Result<bool, FireError> {
     let (left, right) = match env.get_thread_2_latests_binded_stated_cell_cloned(thread) {
         Ok(cells) => cells,
 
@@ -1045,6 +1077,8 @@ fn execute_custom_binary_operation(
     };
 
     let callable_ptr = match callable.value() {
+        FireCell::Nil => return Ok(false),
+
         FireCell::Reference(ptr) => *ptr,
 
         _ => {
@@ -1103,7 +1137,7 @@ fn execute_custom_binary_operation(
     }
 
     match env.execute_function_call(thread, 2, false, Some(instruction_position)) {
-        Ok(()) => Ok(()),
+        Ok(()) => Ok(true),
 
         Err(e) => Err(e.push(FireError::InvalidInstruction(instruction))),
     }
@@ -1389,89 +1423,170 @@ fn execute_binary_bool_operation(
 }
 
 fn value_supports_builtin_equals(value: &FireValue) -> bool {
-    match value {
-        FireValue::Cell(cell) => match cell {
-            FireCell::Nil
-            | FireCell::Int(_)
-            | FireCell::Uint(_)
-            | FireCell::Float32(_)
-            | FireCell::Float64(_)
-            | FireCell::Byte(_)
-            | FireCell::Bool(_) => true,
-
-            FireCell::Reference(_) => false,
-        },
-
-        FireValue::Box(value) => match value {
-            FireBox::String(_) | FireBox::Type(_) => true,
-
-            _ => false,
-        },
-    }
+    matches!(value, FireValue::Box(FireBox::String(_) | FireBox::Type(_)))
 }
 
-fn execute_binary_equals_operation(
+/// `==` and `!=` (`invert`): what the core compares by itself (numbers,
+/// strings, bools, types and nil), then the host's hook if it has a comparison
+/// for the operands, then identity.
+fn execute_equality_operation(
     env: &mut FireEnv,
     thread: FireHeapPtr,
+    unit: &FireUnit,
     instruction: FireInstruction,
+    instruction_position: FirePosition,
     invert: bool,
-) -> Result<bool, FireError> {
-    let (left, right) = match get_binary_operation_values(env, thread, instruction.clone()) {
-        Ok(values) => values,
+) -> Result<(), FireError> {
+    let (left, right) = match env.get_thread_2_latests_binded_stated_cell_cloned(thread) {
+        Ok((left, right)) => (
+            env.resolve_cell(left.value()),
+            env.resolve_cell(right.value()),
+        ),
         Err(e) => {
-            return Err(e);
+            return Err(e.push(FireError::InvalidInstruction(instruction)));
         }
     };
 
     let operator = if invert { "!=" } else { "==" };
 
+    let builtin = match builtin_equals(env, operator, &left, &right) {
+        Ok(builtin) => builtin,
+        Err(e) => return Err(e),
+    };
+
+    let equal = match builtin {
+        Some(equal) => equal,
+
+        None => {
+            let custom = if invert {
+                unit.custom_not_equals()
+            } else {
+                unit.custom_equals()
+            };
+
+            if let Some(custom) = custom {
+                match try_custom_binary_operation(
+                    env,
+                    thread,
+                    unit,
+                    instruction.clone(),
+                    instruction_position,
+                    custom.clone(),
+                ) {
+                    Ok(true) => return Ok(()),
+                    Ok(false) => {}
+                    Err(e) => return Err(e),
+                }
+            }
+
+            match identity_equals(env, operator, &left, &right) {
+                Ok(equal) => equal,
+                Err(e) => return Err(e),
+            }
+        }
+    };
+
+    push_thread_operation_result(env, thread, instruction, 2, FireCell::Bool(equal != invert))
+}
+
+/// The heap value a resolved cell refers to; `None` for a scalar.
+fn referred_value<'a>(
+    env: &'a FireEnv,
+    cell: &FireCell,
+) -> Result<Option<&'a FireValue>, FireError> {
+    match cell {
+        FireCell::Reference(ptr) => match env.get_heap(*ptr) {
+            Some(value) => Ok(Some(value)),
+            None => Err(FireError::HeapValueNotFound(*ptr)),
+        },
+        _ => Ok(None),
+    }
+}
+
+/// The equality the core defines by itself, or `None` when it has none for
+/// these (resolved) operands.
+fn builtin_equals(
+    env: &FireEnv,
+    operator: &str,
+    left: &FireCell,
+    right: &FireCell,
+) -> Result<Option<bool>, FireError> {
     // Any value may be compared with nil: only nil equals nil.
-    let left_is_nil = matches!(left, FireValue::Cell(FireCell::Nil));
-    let right_is_nil = matches!(right, FireValue::Cell(FireCell::Nil));
+    let left_is_nil = matches!(left, FireCell::Nil);
+    let right_is_nil = matches!(right, FireCell::Nil);
 
     if left_is_nil || right_is_nil {
-        let result = (left_is_nil && right_is_nil) != invert;
-
-        return match push_thread_operation_result(
-            env,
-            thread,
-            instruction,
-            2,
-            FireCell::Bool(result),
-        ) {
-            Ok(()) => Ok(true),
-            Err(e) => Err(e),
-        };
+        return Ok(Some(left_is_nil && right_is_nil));
     }
 
-    if let Some(error) = mixed_numeric_value_error(operator, &left, &right) {
+    if let Some(error) = mixed_numeric_error(operator, left, right) {
         return Err(error);
     }
 
-    if !value_supports_builtin_equals(&left) || !value_supports_builtin_equals(&right) {
-        return Ok(false);
+    let left_value = referred_value(env, left)?;
+    let right_value = referred_value(env, right)?;
+
+    // Every scalar has a built-in equality.
+    if !left_value.is_none_or(value_supports_builtin_equals)
+        || !right_value.is_none_or(value_supports_builtin_equals)
+    {
+        return Ok(None);
     }
 
-    let left_kind = value_kind_name(&left);
-    let right_kind = value_kind_name(&right);
-
-    if left_kind != right_kind {
-        return Err(FireError::UnsupportedOperation(format!(
-            "cannot compare {} and {} with '{}': equality needs two values of the same type (only nil compares with anything); convert one side with 'as'",
-            left_kind, right_kind, operator
-        )));
+    match check_same_kind(env, operator, left, right) {
+        Ok(()) => {}
+        Err(e) => return Err(e),
     }
 
-    let result = if invert {
-        !left.equals(&right)
-    } else {
-        left.equals(&right)
-    };
+    Ok(Some(match (left_value, right_value) {
+        (Some(left), Some(right)) => left.equals(right),
+        _ => left.equals(right),
+    }))
+}
 
-    match push_thread_operation_result(env, thread, instruction, 2, FireCell::Bool(result)) {
-        Ok(()) => Ok(true),
-        Err(e) => Err(e),
+/// The default equality of the other values: both operands are the very same
+/// value. The content is never looked at.
+fn identity_equals(
+    env: &FireEnv,
+    operator: &str,
+    left: &FireCell,
+    right: &FireCell,
+) -> Result<bool, FireError> {
+    match check_same_kind(env, operator, left, right) {
+        Ok(()) => {}
+        Err(e) => return Err(e),
     }
+
+    match (left, right) {
+        (FireCell::Reference(left), FireCell::Reference(right)) => Ok(left == right),
+        _ => Ok(false),
+    }
+}
+
+fn check_same_kind(
+    env: &FireEnv,
+    operator: &str,
+    left: &FireCell,
+    right: &FireCell,
+) -> Result<(), FireError> {
+    let left_kind = cell_kind_name(env, left)?;
+    let right_kind = cell_kind_name(env, right)?;
+
+    if left_kind == right_kind {
+        return Ok(());
+    }
+
+    Err(FireError::UnsupportedOperation(format!(
+        "cannot compare {} and {} with '{}': equality needs two values of the same type (only nil compares with anything); convert one side with 'as'",
+        left_kind, right_kind, operator
+    )))
+}
+
+fn cell_kind_name(env: &FireEnv, cell: &FireCell) -> Result<&'static str, FireError> {
+    Ok(match referred_value(env, cell)? {
+        Some(value) => value_kind_name(value),
+        None => value_kind_name(&FireValue::Cell(cell.clone())),
+    })
 }
 
 fn execute_binary_comparison_operation(
@@ -3028,82 +3143,30 @@ pub fn execute_instruction(
         },
 
         FireInstruction::Equals => {
-            match execute_binary_equals_operation(env, thread, instruction.clone(), false) {
-                Ok(true) => {}
-
-                Ok(false) => {
-                    let custom = match unit.custom_equals() {
-                        Some(custom) => custom.clone(),
-
-                        None => {
-                            return Err(unsupported_binary_operation(
-                                env,
-                                thread,
-                                "==",
-                                instruction,
-                            ));
-                        }
-                    };
-
-                    match execute_custom_binary_operation(
-                        env,
-                        thread,
-                        unit,
-                        instruction,
-                        instruction_position.clone(),
-                        custom,
-                    ) {
-                        Ok(()) => {}
-
-                        Err(e) => {
-                            return Err(e);
-                        }
-                    }
-                }
-
-                Err(e) => {
-                    return Err(e);
-                }
+            match execute_equality_operation(
+                env,
+                thread,
+                unit,
+                instruction,
+                instruction_position.clone(),
+                false,
+            ) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
             }
         }
 
         FireInstruction::NotEquals => {
-            match execute_binary_equals_operation(env, thread, instruction.clone(), true) {
-                Ok(true) => {}
-
-                Ok(false) => {
-                    let custom = match unit.custom_not_equals() {
-                        Some(custom) => custom.clone(),
-
-                        None => {
-                            return Err(unsupported_binary_operation(
-                                env,
-                                thread,
-                                "!=",
-                                instruction,
-                            ));
-                        }
-                    };
-
-                    match execute_custom_binary_operation(
-                        env,
-                        thread,
-                        unit,
-                        instruction,
-                        instruction_position.clone(),
-                        custom,
-                    ) {
-                        Ok(()) => {}
-
-                        Err(e) => {
-                            return Err(e);
-                        }
-                    }
-                }
-
-                Err(e) => {
-                    return Err(e);
-                }
+            match execute_equality_operation(
+                env,
+                thread,
+                unit,
+                instruction,
+                instruction_position.clone(),
+                true,
+            ) {
+                Ok(()) => {}
+                Err(e) => return Err(e),
             }
         }
 

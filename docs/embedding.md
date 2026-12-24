@@ -24,8 +24,21 @@ ecosystem built on top of the core).
 | `register_custom_negate` / `register_custom_not` | unary `-` / `!` does not support its operand                    |
 | `register_custom_concat`                       | `..` does not support its operands                                |
 | `register_custom_and` / `register_custom_or`   | `&` / `\|` does not support its operands                          |
-| `register_custom_equals` / `_not_equals`       | `==` / `!=` has no built-in meaning (vectors, maps, objects, ...) |
+| `register_custom_equals` / `_not_equals`       | `==` / `!=` between values not compared by value (vectors, maps, objects, functions, ...); may return nil, see below |
 | `register_custom_greater_than` / `_greater_equals_than` / `_less_than` / `_less_equals_than` | the ordering has no built-in meaning |
+
+The **equality hooks** come before the default, which is identity (see
+[operators.md](operators.md)):
+
+- Like other operator hooks, they return the function that compares the
+  operands. They may also return `nil`, meaning "no comparison for these
+  values": the default then applies, so a hook can handle only some types.
+- They also receive operands of different types (`[1] == "a"`), except where
+  the core compares both by itself. If the hook returns `nil`, or there is no
+  hook, that is an error.
+- `==` and `!=` are separate: registering only one does not change the other,
+  and `!=` is never computed from the `==` hook. Register both to keep them
+  consistent. `match` uses `==`.
 
 Hooks never override the language's own rules: mixed numeric types are still
 an error (no implicit conversion), comparing two different built-in types

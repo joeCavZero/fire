@@ -404,12 +404,10 @@ fn map_item_types_are_only_written_in_hints() {
 
 #[test]
 fn maps_are_references() {
-    // Like vectors and objects, maps have no built-in '==' (a custom `__eq`
-    // can provide one); variables share the same map.
-    assert_runtime_error(
-        "return {1 = 1} == {1 = 1};",
-        "cannot apply '==' to map and map",
-    );
+    // Like vectors and objects, maps are compared by identity (a host hook can
+    // provide another equality); variables share the same map.
+    assert!(!run_bool("return {1 = 1} == {1 = 1};"));
+    assert!(run_bool("var m = {1 = 1}; var n = m; return m == n;"));
     assert!(run_bool(
         "var m = {}; var n = m; n[1] = 1; return m.has(1);"
     ));

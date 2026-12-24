@@ -82,9 +82,11 @@ frozen map", through any reference. Freezing is deep, so
 
 ## References
 
-A map is a reference value: `var n = m;` shares the same map. Maps have no
-built-in `==` (as vectors and objects); a custom equality hook registered by
-the host (`FireUnit::register_custom_equals`) can provide one.
+A map is a reference value: `var n = m;` shares the same map. As with vectors
+and objects, `==` compares identity: `m == n` is `true`, and
+`{1 = 1} == {1 = 1}` is `false` because they are two maps. The host can provide
+another equality (`FireUnit::register_custom_equals` and
+`register_custom_not_equals`, see [embedding.md](embedding.md)).
 
 ## Objects
 

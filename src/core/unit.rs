@@ -544,6 +544,9 @@ impl FireUnit {
         Ok(())
     }
 
+    /// Hook for `==` between values the core does not compare by itself. It
+    /// returns the function that compares them, or nil when it has none: the
+    /// operands are then compared by identity. `!=` has its own hook.
     pub fn register_custom_equals<F>(&mut self, function: F) -> Result<(), FireError>
     where
         F: Fn(&mut FireNativeFunctionCallContext) -> Result<FireBindedCell, FireError> + 'static,
@@ -555,6 +558,7 @@ impl FireUnit {
         Ok(())
     }
 
+    /// The same as `register_custom_equals`, for `!=`.
     pub fn register_custom_not_equals<F>(&mut self, function: F) -> Result<(), FireError>
     where
         F: Fn(&mut FireNativeFunctionCallContext) -> Result<FireBindedCell, FireError> + 'static,

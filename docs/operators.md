@@ -50,8 +50,26 @@ nil == nil;         // true
 `match` compares its value with each arm using `==`, so an arm of a different
 type than the value (other than `nil`) is the same error.
 
-Values without a built-in equality (vectors, maps, objects, functions...) are
-an error with `==` unless the host provides a custom equality operation.
+Numbers, strings, bools and types are compared by value. All other values
+(vectors, maps, objects, functions, operations, modules and threads) are
+compared by **identity**: they are equal only when both sides are the very same
+value. The content is never looked at.
+
+```fire
+var a = [1];
+var b = a;
+a == b;             // true: b is the same vector
+[1] == [1];         // false: two vectors
+a != [1];           // true
+a == "a";           // error: cannot compare vector and string with '=='
+```
+
+Two objects are both objects even when they come from different types, so
+comparing them is `false`, not an error.
+
+The host can give these values another equality, for all of them or only for
+some types (see [Embedding hooks](embedding.md)); its comparison then comes
+before identity. `==` and `!=` are customized separately.
 
 ### Strings
 
