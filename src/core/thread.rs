@@ -36,8 +36,9 @@ pub struct FireThread {
     /// above the innermost floor; otherwise it goes back to the native
     /// function as a normal error.
     pub native_call_floors: Vec<usize>,
-    /// The native function being called asked to wait (`wait_for_thread`): its
-    /// frame stays, and it is called again when the thread wakes up.
+    /// The native function being called asked to wait (`wait_for_thread` or
+    /// `wait_for_resource`): its frame stays, and it is called again when the
+    /// thread wakes up.
     pub repeat_native_call: bool,
 }
 

@@ -312,7 +312,11 @@ impl FireEnv {
 
             let threads: Vec<FireHeapPtr> = self.active_threads.iter().cloned().collect();
 
+            // Whether something happened, or will with time, in this pass.
             let mut any_running = false;
+
+            let mut waiting_for_thread = false;
+            let mut waiting_for_resource = false;
 
             for thread_ptr in threads {
                 let state = match self.get_thread(thread_ptr) {
@@ -419,43 +423,36 @@ impl FireEnv {
                     }
 
                     FireThreadState::Waiting(waiting_for) => {
-                        any_running = true;
-
-                        match self.get_heap(waiting_for) {
+                        let is_over = match self.get_heap(waiting_for) {
                             Some(FireValue::Box(FireBox::Thread(target_thread))) => {
-                                match target_thread.state {
+                                let is_done = matches!(
+                                    target_thread.state,
                                     FireThreadState::Finished
-                                    | FireThreadState::Failed
-                                    | FireThreadState::Cancelled => {
-                                        match self.get_thread_mut(thread_ptr) {
-                                            Ok(thread) => {
-                                                thread.state = FireThreadState::Running;
-                                            }
+                                        | FireThreadState::Failed
+                                        | FireThreadState::Cancelled
+                                );
 
-                                            Err(e) => {
-                                                return Err(e);
-                                            }
-                                        }
-                                    }
+                                waiting_for_thread |= !is_done;
 
-                                    _ => {}
-                                }
+                                is_done
                             }
 
+                            // Any other value is a resource of the host, such as
+                            // a channel. Only the host knows when it is ready: it
+                            // calls `wake_thread` or `wake_threads`.
                             Some(_) => {
-                                // O ponteiro existe, mas não aponta para uma thread.
-                                // Isso significa que a thread atual está esperando um recurso
-                                // genérico, como Mutex, Channel ou Once.
-                                //
-                                // O scheduler não deve acordar essa thread automaticamente.
-                                // Ela só deve voltar para Running quando alguma native chamar:
-                                //
-                                // env.wake_thread(waiting_for)
-                                // ou
-                                // env.wake_threads(waiting_for)
+                                waiting_for_resource = true;
+
+                                false
                             }
 
-                            None => match self.get_thread_mut(thread_ptr) {
+                            None => true,
+                        };
+
+                        if is_over {
+                            any_running = true;
+
+                            match self.get_thread_mut(thread_ptr) {
                                 Ok(thread) => {
                                     thread.state = FireThreadState::Running;
                                 }
@@ -463,7 +460,7 @@ impl FireEnv {
                                 Err(e) => {
                                     return Err(e);
                                 }
-                            },
+                            }
                         }
                     }
 
@@ -471,7 +468,19 @@ impl FireEnv {
                 }
             }
 
-            if !any_running {
+            if any_running {
+                continue;
+            }
+
+            // Only running code wakes a thread that waits for a resource, and
+            // no code will run again.
+            if waiting_for_resource {
+                return Err(FireError::InvalidState(
+                    "deadlock: every thread is waiting and none can wake the others".to_string(),
+                ));
+            }
+
+            if !waiting_for_thread {
                 return Err(FireError::InvalidState("no running threads".to_string()));
             }
         }
@@ -1312,10 +1321,36 @@ impl FireEnv {
         }
 
         match self.get_thread(target) {
-            Ok(_) => {}
-            Err(e) => return Err(e),
+            Ok(_) => self.wait_for(thread, target, "a thread"),
+            Err(e) => Err(e),
         }
+    }
 
+    /// Makes `thread` wait for `resource`, any value but a thread, until
+    /// `wake_thread` or `wake_threads` is called with it, and marks the native
+    /// call it is running to be made again then.
+    pub(crate) fn wait_for_resource(
+        &mut self,
+        thread: FireHeapPtr,
+        resource: FireHeapPtr,
+    ) -> Result<(), FireError> {
+        match self.get_heap(resource) {
+            Some(FireValue::Box(FireBox::Thread(_))) => Err(FireError::InvalidState(
+                "a thread is not a resource: use wait_for_thread".to_string(),
+            )),
+            Some(_) => self.wait_for(thread, resource, "a resource"),
+            None => Err(FireError::HeapValueNotFound(resource)),
+        }
+    }
+
+    /// What `wait_for_thread` and `wait_for_resource` share. `target` was already
+    /// checked, and `what` names it in errors.
+    fn wait_for(
+        &mut self,
+        thread: FireHeapPtr,
+        target: FireHeapPtr,
+        what: &str,
+    ) -> Result<(), FireError> {
         // Hooks are called directly by an instruction, without a frame.
         let in_native_call = match self.get_thread_latest_frame(thread) {
             Ok(frame) => matches!(
@@ -1333,19 +1368,18 @@ impl FireEnv {
             Err(e) => return Err(e),
         };
 
-        // No scheduler runs until the native function returns, so the other
-        // thread would never finish.
+        // No scheduler runs until the native function returns, so no other
+        // thread would ever end the wait.
         if !thread.native_call_floors.is_empty() {
-            return Err(FireError::InvalidState(
-                "cannot wait for a thread inside a function called by native code: no other thread runs until it returns"
-                    .to_string(),
-            ));
+            return Err(FireError::InvalidState(format!(
+                "cannot wait for {what} inside a function called by native code: no other thread runs until it returns"
+            )));
         }
 
         if !in_native_call {
-            return Err(FireError::InvalidState(
-                "only a native function or operation can wait for a thread, not a hook".to_string(),
-            ));
+            return Err(FireError::InvalidState(format!(
+                "only a native function or operation can wait for {what}, not a hook"
+            )));
         }
 
         thread.state = FireThreadState::Waiting(target);
@@ -1435,6 +1469,8 @@ impl FireEnv {
         }
     }
 
+    /// Wakes one of the active threads waiting for `resource`, any of them.
+    /// Whether there was one.
     pub fn wake_thread(&mut self, resource: FireHeapPtr) -> Result<bool, FireError> {
         let threads: Vec<FireHeapPtr> = self.active_threads.iter().cloned().collect();
 
@@ -1472,6 +1508,7 @@ impl FireEnv {
         Ok(false)
     }
 
+    /// Wakes every active thread waiting for `resource`. How many there were.
     pub fn wake_threads(&mut self, resource: FireHeapPtr) -> Result<usize, FireError> {
         let mut count = 0usize;
         let threads: Vec<FireHeapPtr> = self.active_threads.iter().cloned().collect();

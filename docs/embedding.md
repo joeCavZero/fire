@@ -205,6 +205,59 @@ fn join(ctx: &mut FireNativeFunctionCallContext) -> Result<FireBindedCell, FireE
 `ctx.set_current_thread_state(FireThreadState::Waiting(ptr))` only pauses the
 thread after the call: the call has already returned its value.
 
+## Waiting for a resource
+
+`ctx.wait_for_resource(ptr)` waits in the same way for something of the host, such
+as a channel or a lock. `ptr` is the value that stands for it: any one in the heap
+but a thread. The scheduler does not know when it is ready, so the native function
+that makes it ready wakes who waits:
+
+| Call                               | Wakes                                              |
+|------------------------------------|----------------------------------------------------|
+| `ctx.env_mut().wake_thread(ptr)`   | one of the threads, any of them; whether there was one |
+| `ctx.env_mut().wake_threads(ptr)`  | all of them; how many there were                   |
+
+```rust
+fn receive(ctx: &mut FireNativeFunctionCallContext) -> Result<FireBindedCell, FireError> {
+    let queue = queue_argument(ctx)?;
+
+    match take_first(ctx, queue) {
+        Some(item) => Ok(item),
+        None => {
+            ctx.wait_for_resource(queue)?;   // called again after a wake
+            Ok(FireBinded::Mutable(FireCell::Nil))
+        }
+    }
+}
+
+fn send(ctx: &mut FireNativeFunctionCallContext) -> Result<FireBindedCell, FireError> {
+    let queue = queue_argument(ctx)?;
+
+    add_last(ctx, queue)?;
+    ctx.env_mut().wake_thread(queue)?;
+    Ok(FireBinded::Mutable(FireCell::Nil))
+}
+```
+
+- A thread that was woken only runs later, and by then another one may have taken
+  what it was waiting for. Being called again, the function has to check
+  again and wait again, as `receive` does.
+- What was said of `wait_for_thread` holds: nothing before waiting that cannot
+  be done twice, and an error inside `call_function_sync` or in a hook.
+- Only active threads are woken. While `run_isolated` runs, the threads from outside
+  it are not active.
+- The value is kept by the garbage collector while a thread waits for it.
+
+### Deadlock
+
+Only running code can wake a thread that waits for a resource. When no thread is
+running or sleeping, and at least one waits for a resource, nothing would ever
+happen again: the run ends with
+`FireError::InvalidState("deadlock: every thread is waiting and none can wake the others")`.
+It is an error of the run, not of a thread, so no `try` handles it.
+
+Threads that only wait for each other, or for a paused one, are not detected.
+
 ## Runtime errors and the calls in progress
 
 An error that leaves a thread comes as a `FireError::PositionedError` with the

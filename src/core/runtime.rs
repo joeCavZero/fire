@@ -186,7 +186,7 @@ pub fn step_thread(
             };
 
             let ret = match result {
-                // `wait_for_thread`: the same frame calls it again later.
+                // `wait_for_thread` or `wait_for_resource`: the same frame calls it again later.
                 Ok(_) if repeat => return Ok(None),
 
                 Ok(ret) => ret,

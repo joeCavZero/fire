@@ -68,6 +68,18 @@ impl<'a> FireNativeFunctionCallContext<'a> {
         self.env.wait_for_thread(self.thread, ptr)
     }
 
+    /// Waits for the value `ptr`, which is not a thread, until some native code
+    /// calls `env_mut().wake_thread(ptr)` or `wake_threads(ptr)`: the native call
+    /// in progress is made again then, with the same arguments. Another thread
+    /// may have been faster, so it has to check again and may wait again.
+    /// Return right after calling this; the value returned this time is ignored.
+    ///
+    /// Fails where `wait_for_thread` does. If every thread ends up waiting, the
+    /// run fails with a deadlock error.
+    pub fn wait_for_resource(&mut self, ptr: FireHeapPtr) -> Result<(), FireError> {
+        self.env.wait_for_resource(self.thread, ptr)
+    }
+
     pub fn yield_now(&mut self) -> Result<(), FireError> {
         match self.env.get_heap_mut(self.thread) {
             Some(FireValue::Box(FireBox::Thread(thread))) => {
@@ -253,6 +265,18 @@ impl<'a> FireNativeOperationCallContext<'a> {
     /// in an operator or call hook, which is not a call that can be repeated.
     pub fn wait_for_thread(&mut self, ptr: FireHeapPtr) -> Result<(), FireError> {
         self.env.wait_for_thread(self.thread, ptr)
+    }
+
+    /// Waits for the value `ptr`, which is not a thread, until some native code
+    /// calls `env_mut().wake_thread(ptr)` or `wake_threads(ptr)`: the native call
+    /// in progress is made again then, with the same arguments. Another thread
+    /// may have been faster, so it has to check again and may wait again.
+    /// Return right after calling this; the value returned this time is ignored.
+    ///
+    /// Fails where `wait_for_thread` does. If every thread ends up waiting, the
+    /// run fails with a deadlock error.
+    pub fn wait_for_resource(&mut self, ptr: FireHeapPtr) -> Result<(), FireError> {
+        self.env.wait_for_resource(self.thread, ptr)
     }
 
     pub fn yield_now(&mut self) -> Result<(), FireError> {
