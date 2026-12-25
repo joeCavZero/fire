@@ -4,7 +4,7 @@
   "description": "Syntax highlighting for the Fire language (core language only).",
   "version": "0.2.0",
   "publisher": "fire-lang",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "private": true,
   "engines": {
     "vscode": "^1.60.0"
