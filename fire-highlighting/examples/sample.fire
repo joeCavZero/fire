@@ -1,6 +1,9 @@
 // Fire sample: every construct of the core language, no ecosystem names.
 /* Block comments
    span lines. */
+//! A documentation comment about the file.
+//!
+//// An ordinary comment: four slashes.
 
 const LIMIT: int = 10;
 var counter = 0;
@@ -17,8 +20,12 @@ mod geo {
         return geo:Point:{x = 1};
     }
 
+    /// A point: `///` documents what comes next.
+    ///
     type Point {
-        var x: int = 0;
+        /// Indented, with "quotes" and /* no block */.
+        var x: int = 0; /// after code
+        // //! ordinary, and so is this: /// text
         var y: int = 0;
         const dims = 2;
 

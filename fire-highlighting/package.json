@@ -2,7 +2,7 @@
   "name": "fire-highlighting",
   "displayName": "Fire Highlighting",
   "description": "Syntax highlighting for the Fire language (core language only).",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "fire-lang",
   "license": "UNLICENSED",
   "private": true,

@@ -97,6 +97,17 @@
           }
         },
         {
+          "comment": "/// and //!, but not ////",
+          "name": "comment.line.documentation.fire",
+          "begin": "//(?:/(?!/)|!)",
+          "end": "$",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.fire"
+            }
+          }
+        },
+        {
           "name": "comment.line.double-slash.fire",
           "begin": "//",
           "end": "$",

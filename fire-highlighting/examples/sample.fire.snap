@@ -7,6 +7,14 @@
 >   span lines. */
 #^^^^^^^^^^^^^^^ source.fire comment.block.fire
 #               ^^ source.fire comment.block.fire punctuation.definition.comment.end.fire
+>//! A documentation comment about the file.
+#^^^ source.fire comment.line.documentation.fire punctuation.definition.comment.fire
+#   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.fire comment.line.documentation.fire
+>//!
+#^^^ source.fire comment.line.documentation.fire punctuation.definition.comment.fire
+>//// An ordinary comment: four slashes.
+#^^ source.fire comment.line.double-slash.fire punctuation.definition.comment.fire
+#  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.fire comment.line.double-slash.fire
 >
 >const LIMIT: int = 10;
 #^^^^^ source.fire storage.modifier.fire
@@ -115,6 +123,13 @@
 #^^^^ source.fire
 #    ^ source.fire punctuation.section.brackets.fire
 >
+>    /// A point: `///` documents what comes next.
+#^^^^ source.fire
+#    ^^^ source.fire comment.line.documentation.fire punctuation.definition.comment.fire
+#       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.fire comment.line.documentation.fire
+>    ///
+#^^^^ source.fire
+#    ^^^ source.fire comment.line.documentation.fire punctuation.definition.comment.fire
 >    type Point {
 #^^^^ source.fire
 #    ^^^^ source.fire storage.type.type.fire
@@ -122,7 +137,11 @@
 #         ^^^^^ source.fire entity.name.type.fire
 #              ^ source.fire
 #               ^ source.fire punctuation.section.brackets.fire
->        var x: int = 0;
+>        /// Indented, with "quotes" and /* no block */.
+#^^^^^^^^ source.fire
+#        ^^^ source.fire comment.line.documentation.fire punctuation.definition.comment.fire
+#           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.fire comment.line.documentation.fire
+>        var x: int = 0; /// after code
 #^^^^^^^^ source.fire
 #        ^^^ source.fire storage.type.fire
 #           ^ source.fire
@@ -135,6 +154,13 @@
 #                    ^ source.fire
 #                     ^ source.fire constant.numeric.integer.fire
 #                      ^ source.fire punctuation.terminator.statement.fire
+#                       ^ source.fire
+#                        ^^^ source.fire comment.line.documentation.fire punctuation.definition.comment.fire
+#                           ^^^^^^^^^^^ source.fire comment.line.documentation.fire
+>        // //! ordinary, and so is this: /// text
+#^^^^^^^^ source.fire
+#        ^^ source.fire comment.line.double-slash.fire punctuation.definition.comment.fire
+#          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ source.fire comment.line.double-slash.fire
 >        var y: int = 0;
 #^^^^^^^^ source.fire
 #        ^^^ source.fire storage.type.fire

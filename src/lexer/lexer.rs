@@ -5,43 +5,71 @@ use crate::lexer::*;
 pub enum LexerCallbackResponse {
     Token(String),
     String(String),
+    Comment { text: String, end_line: usize },
+}
+
+/// Where a string without its closing quote ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StringLimit {
+    /// At the end of the source: a string may span lines.
+    Source,
+    /// At the end of its line, even when a later line has a closing quote.
+    Line,
 }
 
 /// Splits `source` into tokens. `id` is the source id every position (and
 /// every diagnostic) carries. On failure, returns the first lexical error as a
 /// single `FireError::Diagnostic`.
 pub fn lex_source(source: String, id: usize) -> Result<Vec<FirePositionedToken>, FireError> {
-    let mut ptokens: Vec<FirePositionedToken> = Vec::new();
-    let mut err_to_return: Option<FireError> = None;
-    lex_source_fn(source, |res, line, column, length| {
+    let scan = read_source(&source, id, StringLimit::Source);
+
+    match scan.errors.into_iter().next() {
+        Some(error) => Err(FireError::Diagnostic(error)),
+        None => Ok(scan.tokens),
+    }
+}
+
+/// Reads the whole source once, skipping the invalid tokens.
+pub(super) fn read_source(source: &str, id: usize, string_limit: StringLimit) -> FireScan {
+    let mut tokens: Vec<FirePositionedToken> = Vec::new();
+    let mut comments: Vec<FireComment> = Vec::new();
+    let mut errors: Vec<FireDiagnostic> = Vec::new();
+
+    let unfinished = lex_source_fn(source, string_limit, |res, line, column, length| {
         let pos = FirePosition::new(id, line, Some(column)).with_length(length);
 
         match res {
             LexerCallbackResponse::Token(t) => {
                 match FirePositioned::<FireToken>::from_string(t, pos.clone()) {
-                    Ok(ptk) => ptokens.push(ptk),
-                    Err(e) => {
-                        if err_to_return.is_none() {
-                            err_to_return = Some(FireDiagnostic::into_error(
-                                FireDiagnosticKind::Lexical,
-                                FireError::new_positioned_error(e, pos.clone()),
-                            ));
-                        }
-                    }
+                    Ok(ptk) => tokens.push(ptk),
+                    Err(e) => errors.extend(FireDiagnostic::collect(
+                        FireDiagnosticKind::Lexical,
+                        FireError::new_positioned_error(e, pos),
+                    )),
                 }
             }
             LexerCallbackResponse::String(s) => {
-                ptokens.push(FirePositioned::<FireToken>::new_string(s, pos))
+                tokens.push(FirePositioned::<FireToken>::new_string(s, pos))
             }
+            LexerCallbackResponse::Comment { text, end_line } => comments.push(FireComment {
+                text,
+                position: pos,
+                end_line,
+            }),
         }
     });
-    if let Some(err) = err_to_return {
-        return Err(err);
+
+    FireScan {
+        tokens,
+        comments,
+        errors,
+        unfinished,
     }
-    Ok(ptokens)
 }
 
-fn lex_source_fn<F>(source: String, mut f: F)
+/// The lexer loop: calls `f` for each token, string and comment, in order, and
+/// returns what was still open at the end of `source`.
+fn lex_source_fn<F>(source: &str, string_limit: StringLimit, mut f: F) -> Option<FireUnfinished>
 where
     F: FnMut(LexerCallbackResponse, usize, usize, Option<usize>),
 {
@@ -72,6 +100,8 @@ where
 
     let mut token_acc = String::new();
     let mut token_start_column: usize = 1;
+
+    let mut unfinished: Option<FireUnfinished> = None;
 
     while i < bytes_len {
         let ch = src[i..].chars().next().unwrap_or('\0');
@@ -104,22 +134,24 @@ where
             token_acc.clear();
             token_start_column = actual_column;
 
-            i += LINE_COMMENT.len();
-            actual_column += LINE_COMMENT.len();
+            // The line break is left for the loop.
+            let end = line_end(&src, i);
+            let text = &src[i..end];
+            f(
+                LexerCallbackResponse::Comment {
+                    text: text.to_string(),
+                    end_line: actual_line,
+                },
+                actual_line,
+                actual_column,
+                single_line_length(text),
+            );
 
-            while i < bytes_len {
-                let c = src[i..].chars().next().unwrap_or('\0');
-                let l = c.len_utf8();
-                i += l;
-
-                if c == NEW_LINE {
-                    actual_line += 1;
-                    actual_column = 1;
-                    break;
-                } else {
-                    actual_column += 1;
-                }
+            if end == bytes_len {
+                unfinished = Some(FireUnfinished::LineComment);
             }
+            advance_position_by_str(text, &mut actual_line, &mut actual_column);
+            i = end;
             continue;
         }
 
@@ -129,19 +161,36 @@ where
             token_start_column = actual_column;
 
             let start = i;
+            let mut closed = false;
             i += MULTI_LINE_COMMENT.0.len();
 
             while i < bytes_len {
                 if starts_with_at(&src, i, MULTI_LINE_COMMENT.1) {
                     i += MULTI_LINE_COMMENT.1.len();
+                    closed = true;
                     break;
                 }
                 let c = src[i..].chars().next().unwrap_or('\0');
                 i += c.len_utf8();
             }
 
-            let consumed = &src[start..i.min(bytes_len)];
+            if !closed {
+                unfinished = Some(FireUnfinished::BlockComment);
+            }
+
+            let consumed = &src[start..i];
+            let start_line = actual_line;
+            let start_col = actual_column;
             advance_position_by_str(consumed, &mut actual_line, &mut actual_column);
+            f(
+                LexerCallbackResponse::Comment {
+                    text: consumed.to_string(),
+                    end_line: actual_line,
+                },
+                start_line,
+                start_col,
+                single_line_length(consumed),
+            );
             continue;
         }
 
@@ -152,41 +201,39 @@ where
             let start_line = actual_line;
             let start_col = actual_column;
 
-            if let Some(end) = read_delimited_end(&src, i, open, close, SCAPE_CHARACTER) {
-                let consumed = &src[i..end];
-                advance_position_by_str(consumed, &mut actual_line, &mut actual_column);
+            let limit = match string_limit {
+                StringLimit::Source => bytes_len,
+                StringLimit::Line => line_end(&src, i),
+            };
 
-                let inner = &src[i + open.len()..end - close.len()];
-                let mut content = unescape_string(inner, SCAPE_CHARACTER);
-                if content.len() >= 2 && content.starts_with('"') && content.ends_with('"') {
-                    content = content[1..content.len() - 1].to_string();
-                }
-                f(
-                    LexerCallbackResponse::String(content),
-                    start_line,
-                    start_col,
-                    single_line_length(consumed),
-                );
+            let (inner_end, end) =
+                match read_delimited_end(&src[..limit], i, open, close, SCAPE_CHARACTER) {
+                    Some(end) => (end - close.len(), end),
+                    None => {
+                        if limit == bytes_len {
+                            unfinished = Some(FireUnfinished::String);
+                        }
+                        (limit, limit)
+                    }
+                };
 
-                i = end;
-                continue;
-            } else {
-                let consumed = &src[i..];
-                advance_position_by_str(consumed, &mut actual_line, &mut actual_column);
+            let consumed = &src[i..end];
+            advance_position_by_str(consumed, &mut actual_line, &mut actual_column);
 
-                let inner = &src[i + open.len()..];
-                let mut content = unescape_string(inner, SCAPE_CHARACTER);
-                if content.len() >= 2 && content.starts_with('"') && content.ends_with('"') {
-                    content = content[1..content.len() - 1].to_string();
-                }
-                f(
-                    LexerCallbackResponse::String(content),
-                    start_line,
-                    start_col,
-                    single_line_length(consumed),
-                );
-                break;
+            let inner = &src[i + open.len()..inner_end];
+            let mut content = unescape_string(inner, SCAPE_CHARACTER);
+            if content.len() >= 2 && content.starts_with('"') && content.ends_with('"') {
+                content = content[1..content.len() - 1].to_string();
             }
+            f(
+                LexerCallbackResponse::String(content),
+                start_line,
+                start_col,
+                single_line_length(consumed),
+            );
+
+            i = end;
+            continue;
         }
 
         if token_acc.is_empty() {
@@ -231,6 +278,16 @@ where
     }
 
     flush_token(&mut token_acc, token_start_column, actual_line, &mut f);
+
+    unfinished
+}
+
+/// The index of the first line break of `s` from `start` on, or its length.
+fn line_end(s: &str, start: usize) -> usize {
+    match s[start..].find('\n') {
+        Some(offset) => start + offset,
+        None => s.len(),
+    }
 }
 
 fn starts_with_at(s: &str, idx: usize, pat: &str) -> bool {

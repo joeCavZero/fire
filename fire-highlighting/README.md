@@ -10,7 +10,7 @@ methods) are not special: they appear as ordinary identifiers and calls.
 | File | What it is |
 |------|------------|
 | `package.json` | the extension: language `fire` (`.fire`, `.fir`) and grammar `source.fire` |
-| `language-configuration.json` | comments, brackets, auto-closing and surrounding pairs |
+| `language-configuration.json` | comments, brackets, auto-closing and surrounding pairs, Enter after `///` and `//!` |
 | `syntaxes/fire.tmLanguage.json` | the TextMate grammar |
 | `examples/sample.fire` | a valid Fire program using every construct the grammar knows |
 | `examples/sample.fire.snap` | the expected scopes of `sample.fire` (snapshot test) |
@@ -18,6 +18,9 @@ methods) are not special: they appear as ordinary identifiers and calls.
 ## What is highlighted
 
 - `//` line comments and `/* */` block comments (block comments do not nest).
+  A line comment that starts with `///` or `//!` (not `////`) gets the scope
+  `comment.line.documentation.fire`; to the Fire lexer it is an ordinary
+  comment.
 - Strings `"..."` and `#"..."#` (the second may contain `"`), with escapes
   `\n \t \r \0 \\ \" \' \xHH`; any other `\c` is an escape for `c`.
 - Numbers: `1`, `1_000`, `1i`, `10u`, `255b`, `1.5`, `1.`, `1_._0`, `2.5f64`,
@@ -48,16 +51,16 @@ Either copy (or link) this folder into your VS Code extensions folder and
 restart VS Code:
 
 ```sh
-cp -r highlighting ~/.vscode/extensions/fire-highlighting
-# or: ln -s "$PWD/highlighting" ~/.vscode/extensions/fire-highlighting
+cp -r fire-highlighting ~/.vscode/extensions/fire-highlighting
+# or: ln -s "$PWD/fire-highlighting" ~/.vscode/extensions/fire-highlighting
 ```
 
 or build a `.vsix` package and install it:
 
 ```sh
-cd highlighting
+cd fire-highlighting
 npx @vscode/vsce package --allow-missing-repository --skip-license
-code --install-extension fire-highlighting-0.1.0.vsix
+code --install-extension fire-highlighting-0.2.0.vsix
 ```
 
 Open any `.fire` / `.fir` file. Use **Developer: Inspect Editor Tokens and
@@ -69,7 +72,7 @@ The snapshot test runs the grammar over `examples/sample.fire` and compares
 the scopes with `examples/sample.fire.snap`:
 
 ```sh
-cd highlighting
+cd fire-highlighting
 npm install
 npm test               # fails if the scopes changed
 npm run test:update    # accept the new scopes after a deliberate change

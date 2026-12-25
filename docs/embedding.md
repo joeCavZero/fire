@@ -115,6 +115,47 @@ Loading a source that does not compile returns diagnostics (message, detail,
 source id, line, column and span), one per syntax error. See
 [errors.md](errors.md).
 
+## Reading a source that is being edited
+
+`lex_source` stops at what is wrong and drops the comments. An editor uses
+`scan_source(source, id)`, which never fails and returns a `FireScan`:
+
+| Field        | Meaning                                                           |
+|--------------|-------------------------------------------------------------------|
+| `tokens`     | the valid tokens, the same as `lex_source` for a valid source; an invalid one (`12abc`, `^`) is skipped |
+| `comments`   | each comment: `text` with its delimiters, `position` where it starts, `end_line` where it ends |
+| `errors`     | a `FireDiagnostic` for every invalid token                        |
+| `unfinished` | what was still open at the end of the text: `String`, `LineComment`, `BlockComment`, or `None` |
+
+To know whether the cursor is inside a string or a comment, pass only the text
+up to the cursor and look at `unfinished`:
+
+```rust
+let scan = scan_source(&text[..cursor], id);
+if scan.unfinished.is_some() {
+    return vec![]; // nothing to complete here
+}
+```
+
+The core gives no meaning to the text of a comment: that is up to the host.
+
+A string may span lines, so a missing quote would swap strings and code from
+there on. When a string is left open, or a token is invalid, the source is read
+again with every string ending at the end of its line, and all the fields come
+from this second reading. The damage then stays in one line, with these
+consequences:
+
+- in such a source, a string that does span lines is cut at its first line and
+  the others are read as code, which may add errors;
+- for the same reason, `unfinished` is `String` only when the string was opened
+  on the last line of the text;
+- a string without its closing quote is not in `errors`, as `lex_source` accepts
+  it too;
+- a missing quote goes unnoticed when what is left is still valid for
+  `lex_source`: an open `#"` takes everything up to the `"#` of a later string,
+  and a `//` inside a later string can become a comment that hides its closing
+  quote.
+
 ## Calling Fire code from a native function
 
 A native function can call a Fire function (or any callable value) back with
