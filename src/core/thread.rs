@@ -1,6 +1,5 @@
-use std::time::Instant;
-
 use crate::core::cell::*;
+use crate::core::clock::*;
 use crate::core::error::*;
 use crate::core::frame::*;
 use crate::core::utils::*;
@@ -13,7 +12,7 @@ pub enum FireThreadState {
     Waiting(FireHeapPtr),
     Cancelled,
     Failed,
-    Sleeping(Instant),
+    Sleeping(FireInstant),
 }
 
 #[derive(Debug, Clone)]
@@ -68,6 +67,15 @@ impl FireThread {
         }
 
         thread
+    }
+
+    /// Ends the thread with `error`. It never runs again, so it does not keep
+    /// alive what its calls were using.
+    pub(crate) fn fail(&mut self, error: FireError) {
+        self.frames = Vec::new();
+        self.stack = Vec::new();
+        self.result = FireThreadResult::Failed(Box::new(error));
+        self.state = FireThreadState::Failed;
     }
 
     /// How many of the first frames belong to the code outside the innermost

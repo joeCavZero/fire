@@ -17,8 +17,7 @@ pub trait FireGarbageCollectable {
     fn mark_and_sweep(&mut self);
 }
 
-/// What a heap slot costs whatever it holds: the value itself, its key and the
-/// table around them.
+/// What a value costs whatever it holds: itself and its place in the heap.
 const VALUE_COST: usize = std::mem::size_of::<(FireHeapPtr, FireColouredValue)>();
 
 /// What a key costs in the tables of objects, types and modules.

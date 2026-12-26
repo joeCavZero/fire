@@ -170,6 +170,9 @@ ordinary error of the native call, and a `try` around that call takes its
 is never used from inside the nested call, so the thread's state stays
 consistent at every level of nesting.
 
+What it runs counts for the [limit of steps](#limit-of-steps) of the run in
+progress.
+
 Two things do not happen until `call_function_sync` returns, because the
 scheduler does not run: no other thread makes progress, and the garbage
 collector does not run. A long loop inside such a call keeps everything it
@@ -280,9 +283,61 @@ It does not protect the native stack: Fire code and native functions that call
 each other through `call_function_sync` use the stack of the host at each
 level, so a host that allows this should limit the depth itself.
 
+## Limit of steps
+
+A program can run forever: `while true {}`. A host that runs code it does not
+trust, or that cannot stop to wait for it, sets the most instructions that a run
+can execute:
+
+```rust
+env.set_max_steps(Some(1_000_000));
+
+match env.run_global_function("update", &unit, args) {
+    Err(e) if e.is_step_limit() => { /* it took too long */ }
+    result => { /* as usual */ }
+}
+```
+
+`None`, the default, is no limit. One instruction more ends the run with
+`FireError::StepLimit`, inside the positions of the instruction and of the calls
+in progress. `error.is_step_limit()` recognizes it, like `is_frozen_value()`.
+
+- **What counts.** All the threads that run count together, with what native
+  functions run through `call_function_sync` or `run_isolated`. Each call of a
+  native function is one step, whatever it does.
+- **When the count starts again.** At each run that the host starts:
+  `run`, `run_global_function`, `run_isolated`, `run_scheduler` or
+  `call_function_sync` called from outside any other run. One started by a native
+  function uses what is left of the run it is in. `run_function_from_source`
+  makes two runs: the source, then the function it returns. A new limit is used
+  from the next run on.
+- **No `try` handles it.** Once the limit is reached, no other instruction
+  executes. If a native function hides the error of what it ran, the run still
+  ends with it.
+- **The threads.** All the active threads fail with the error, also the ones that
+  slept or waited, and those left by earlier runs: any of them may be the one that
+  never ends. Those outside a `run_isolated` are not touched. The environment, the
+  globals and the values stay as they were, good for the next run.
+
+It is not a limit of time:
+
+- a native function that takes long **is not interrupted**. The count is only
+  checked before each instruction, so a host function that may take long needs a
+  limit of its own;
+- a thread that sleeps, or that waits for one that is paused, executes nothing.
+
+## Threads and their turns
+
+The scheduler runs up to 64 instructions of a thread before it goes to the next
+one. The turn ends earlier when the thread finishes, fails, sleeps, waits, is
+paused, calls `ctx.yield_now()`, or when it is time to collect by what was
+created. With a collector interval of zero, a turn is one instruction.
+
+A program cannot count on where a turn ends.
+
 ## Garbage collector
 
-The scheduler collects, between two instructions, when **any** of these holds:
+The scheduler collects, between two turns, when **any** of these holds:
 
 | Reason | Default | Set with |
 |--------|---------|----------|
@@ -298,7 +353,26 @@ items of a vector, the entries of a map, the fields of an object, and a fixed
 cost. What a value grows afterwards (a vector that gets more items) is not seen
 then; the next collection counts the size of everything it leaves.
 
-`env.mark_and_sweep()` collects at once and also starts the counts again.
+`env.collect_garbage()` collects at once and also starts the counts again. A game
+engine can call it between two frames, when there is time left, so that the
+scheduler does not have to collect in the middle of one:
+
+```rust
+env.set_garbage_collector_min_values(1_000_000);   // rarely by itself
+
+loop {
+    update(&mut env)?;
+    draw();
+    env.collect_garbage()?;
+}
+```
+
+It takes a time proportional to everything in the heap, not only to the garbage.
+
+Inside a native function or a hook it is an error, `FireError::InvalidState`, and
+nothing is collected: the values the function has just created, for example, are
+not referred to by anything yet. `env.mark_and_sweep()` is the same collection
+without this check.
 
 A collection keeps what is reachable from the active threads and from
 `env.pinned()`. The core pins the globals of a loaded program and what is
@@ -307,3 +381,44 @@ only the host refers to must be pinned (`env.pinned_mut().insert(ptr)`) before
 Fire code runs again: a value created by the host, the function a hook returns,
 the result of a previous run, or the function of `load_function_from_source` if
 it is not run right away.
+
+## The heap
+
+`env.heap()` is a `FireHeap`, which holds every value:
+
+| Method                       | Gives                                             |
+|------------------------------|---------------------------------------------------|
+| `len()`, `is_empty()`        | how many values there are                         |
+| `get(ptr)`, `get_mut(ptr)`   | the value at `ptr`, or `None`                     |
+| `iter()`, `iter_mut()`       | each pointer with its value                       |
+| `retain(\|ptr, value\| ...)` | removes the values for which it returns `false`   |
+
+The ones that change it come from `env.heap_mut()` and check nothing: neither
+frozen values nor, in `retain`, whether the value is in use. Values are created
+with `env.create_heap_value(value)`.
+
+A `FireHeapPtr` is a `u64` in every platform: the position of the value in the
+low 32 bits, and in the high ones the generation of that position. The position
+of a collected value is used again with another generation, so a pointer kept for
+too long finds nothing, never the value that took the place. The numbers say
+nothing about the order in which values were created.
+
+The heap keeps the space of the most values it ever had at once.
+
+## In the browser
+
+Fire has no dependencies, except for `wasm32-unknown-unknown`. There
+`std::time::Instant` panics, so the scheduler uses the one of the
+[`web-time`](https://crates.io/crates/web-time) crate, which needs
+`wasm-bindgen`.
+
+`FireInstant` is the type in use, `std::time::Instant` everywhere else. A native
+function that makes a thread sleep should use it, to work in both:
+
+```rust
+let until = FireInstant::now() + Duration::from_millis(100);
+ctx.set_current_thread_state(FireThreadState::Sleeping(until))?;
+```
+
+The scheduler does not return while a thread sleeps, so in the browser the page
+stops until it wakes.

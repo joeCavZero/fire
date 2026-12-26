@@ -1,6 +1,6 @@
 [package]
 name = "fire"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "An embeddable programming language core written in Rust."
 license = "MIT"
@@ -8,3 +8,6 @@ repository = "https://github.com/joeCavZero/fire"
 readme = "README.md"
 
 [dependencies]
+
+[target.'cfg(all(target_family = "wasm", target_os = "unknown"))'.dependencies]
+web-time = "1"

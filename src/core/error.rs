@@ -225,6 +225,10 @@ pub enum FireError {
 
     StackOverflow,
 
+    /// The run executed as many instructions as `FireEnv::set_max_steps` allows.
+    /// No `try` handles it.
+    StepLimit,
+
     EmptyStack,
 
     FrameNotFound,
@@ -322,6 +326,17 @@ impl FireError {
             Self::FrozenValue(_) => true,
             Self::Stack(errors) => errors.iter().any(Self::is_frozen_value),
             Self::PositionedError { error, .. } | Self::Raised(error) => error.is_frozen_value(),
+            _ => false,
+        }
+    }
+
+    /// Whether this error, or one it wraps, is the end of a run by the limit of
+    /// `FireEnv::set_max_steps`.
+    pub fn is_step_limit(&self) -> bool {
+        match self {
+            Self::StepLimit => true,
+            Self::Stack(errors) => errors.iter().any(Self::is_step_limit),
+            Self::PositionedError { error, .. } | Self::Raised(error) => error.is_step_limit(),
             _ => false,
         }
     }

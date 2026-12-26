@@ -137,7 +137,7 @@ fn host_unit(env: &mut FireEnv, calls: Rc<Cell<usize>>) -> FireUnit {
         Ok(nil())
     });
     function("wait_missing", |ctx| {
-        ctx.wait_for_resource(FireHeapPtr(usize::MAX))?;
+        ctx.wait_for_resource(FireHeapPtr(u64::MAX))?;
         Ok(nil())
     });
 

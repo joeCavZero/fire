@@ -1,10 +1,22 @@
 use crate::core::*;
 
+/// Runs the next instruction of `thread`. Outside a run it is a run of its own.
 pub fn step_thread(
     env: &mut FireEnv,
     thread: FireHeapPtr,
     unit: &FireUnit,
 ) -> Result<Option<FireBindedCell>, FireError> {
+    env.in_run(|env| step(env, thread, unit))
+}
+
+/// Runs the next instruction of `thread`, inside a run (`FireEnv::in_run`).
+pub(crate) fn step(
+    env: &mut FireEnv,
+    thread: FireHeapPtr,
+    unit: &FireUnit,
+) -> Result<Option<FireBindedCell>, FireError> {
+    let has_steps = env.take_step();
+
     let (
         frame_program_counter,
         frame_base,
@@ -22,7 +34,7 @@ pub fn step_thread(
                     last_frame.call_position.clone(),
                 )
             } else {
-                return Ok(None);
+                return idle_step(env, has_steps);
             }
         }
 
@@ -47,14 +59,14 @@ pub fn step_thread(
                 let instr = match func_btc.bytecode.get(frame_program_counter) {
                     Some(i) => i.clone(),
                     None => {
-                        return Ok(None);
+                        return idle_step(env, has_steps);
                     }
                 };
 
                 let instr_pos = match func_btc.positions.get(frame_program_counter) {
                     Some(i) => i.clone(),
                     None => {
-                        return Ok(None);
+                        return idle_step(env, has_steps);
                     }
                 };
 
@@ -97,14 +109,14 @@ pub fn step_thread(
                 let instr = match operation_btc.bytecode.get(frame_program_counter) {
                     Some(i) => i.clone(),
                     None => {
-                        return Ok(None);
+                        return idle_step(env, has_steps);
                     }
                 };
 
                 let instr_pos = match operation_btc.positions.get(frame_program_counter) {
                     Some(i) => i.clone(),
                     None => {
-                        return Ok(None);
+                        return idle_step(env, has_steps);
                     }
                 };
 
@@ -149,6 +161,12 @@ pub fn step_thread(
             return Err(FireError::HeapValueNotFound(frame_function_ptr));
         }
     };
+
+    // Returned without looking for a `try`. One around a native call may still
+    // take the error of what that call ran, but then its next instruction fails.
+    if !has_steps {
+        return Err(env.step_limit(Some(instruction_position)));
+    }
 
     match ntv_opt {
         Some(ntv_call) => {
@@ -384,12 +402,31 @@ pub fn step_thread(
     Ok(None)
 }
 
+/// A step in which the thread has no instruction to run.
+fn idle_step(env: &mut FireEnv, has_steps: bool) -> Result<Option<FireBindedCell>, FireError> {
+    if has_steps {
+        Ok(None)
+    } else {
+        Err(env.step_limit(None))
+    }
+}
+
 /// Calls `callable` with `args` from native code and runs it to completion on
 /// `thread`. An error raised by the called code (and not handled by a `try`
 /// inside it) unwinds only the frames of this call, restores the thread's
 /// stack and comes back as `Err`, so the native function can return it and a
 /// `try` around the native call handles it like any other error.
 pub fn call_function_sync(
+    env: &mut FireEnv,
+    thread: FireHeapPtr,
+    unit: &FireUnit,
+    callable: FireBindedCell,
+    args: Vec<FireBindedCell>,
+) -> Result<FireBindedCell, FireError> {
+    env.in_run(|env| call_function_in_run(env, thread, unit, callable, args))
+}
+
+fn call_function_in_run(
     env: &mut FireEnv,
     thread: FireHeapPtr,
     unit: &FireUnit,
@@ -477,7 +514,7 @@ fn run_nested_call(
             break;
         }
 
-        match step_thread(env, thread, unit) {
+        match step(env, thread, unit) {
             Ok(_) => {}
 
             Err(e) => return Err(e),

@@ -347,3 +347,112 @@ fn arguments_and_registered_values_are_kept() {
     env.mark_and_sweep();
     assert!(env.get_heap(arg).is_none());
 }
+
+// ---------------------------------------------------------------- positions of the heap
+
+/// The low 32 bits of a pointer are its position.
+fn position(ptr: FireHeapPtr) -> u32 {
+    ptr.0 as u32
+}
+
+#[test]
+fn an_old_pointer_does_not_find_the_value_that_took_its_place() {
+    let mut env = FireEnv::new();
+    let old = vector(&mut env, vec![FireCell::Int(1)]);
+    env.collect_garbage().expect("collects");
+
+    let new = vector(&mut env, vec![FireCell::Int(2)]);
+    assert_eq!(position(new), position(old));
+    assert_ne!(new, old);
+    assert!(env.get_heap(new).is_some());
+    assert!(env.get_heap(old).is_none());
+    assert!(env.get_heap_mut(old).is_none());
+    assert!(matches!(
+        env.modify_heap(old),
+        Err(FireError::HeapValueNotFound(ptr)) if ptr == old
+    ));
+
+    // Pinning the old pointer does not keep the new value.
+    env.pinned_mut().insert(old);
+    env.collect_garbage().expect("collects");
+    assert!(env.heap().is_empty());
+}
+
+#[test]
+fn millions_of_values_use_the_same_positions() {
+    let mut env = FireEnv::new();
+    let mut unit = FireUnit::library();
+    let highest = std::rc::Rc::new(std::cell::Cell::new(0));
+    let seen = highest.clone();
+    unit.register_immutable_native_function(&mut env, "make", move |ctx| {
+        for _ in 0..int_arg(ctx, 0) {
+            let ptr = ctx.create_box(FireBox::Vector(FireVector::new_empty()));
+            seen.set(seen.get().max(position(ptr)));
+        }
+        Ok(nil())
+    })
+    .expect("registered");
+
+    run(
+        &mut env,
+        &unit,
+        "for (var i = 0; i < 3000; i++) { make(1000); } return 0;",
+    );
+    // Collected at every 100 thousand.
+    assert!(highest.get() < 110_000, "{}", highest.get());
+}
+
+// ---------------------------------------------------------------- collect_garbage
+
+/// `collect()` calls `collect_garbage`; gives whether it was accepted.
+fn collecting_unit(env: &mut FireEnv) -> FireUnit {
+    let mut unit = host_functions(env);
+    unit.register_immutable_native_function(env, "collect", |ctx| {
+        let value = ctx.create_box(FireBox::Vector(FireVector::new_empty()));
+        let accepted = ctx.env_mut().collect_garbage().is_ok();
+        assert!(ctx.env().get_heap(value).is_some());
+        Ok(FireBinded::Mutable(FireCell::Int(accepted as isize)))
+    })
+    .expect("registered");
+    unit
+}
+
+#[test]
+fn the_host_collects_between_runs() {
+    let (mut env, unit) = quiet();
+    let kept = vector(&mut env, vec![]);
+    env.pinned_mut().insert(kept);
+    run(&mut env, &unit, "make(500); return 0;");
+    assert!(env.heap().len() > 500);
+
+    env.collect_garbage().expect("collects");
+    assert!(env.heap().len() < 100, "{}", env.heap().len());
+    assert!(env.get_heap(kept).is_some());
+}
+
+#[test]
+fn a_native_function_cannot_collect() {
+    let mut env = FireEnv::new();
+    let unit = collecting_unit(&mut env);
+    for body in [
+        "return collect();",
+        "return call_back(func() { return collect(); });",
+        "call_back(func() { return 0; }); return collect();",
+    ] {
+        assert_eq!(run(&mut env, &unit, body), 0, "{}", body);
+    }
+    env.collect_garbage().expect("collects after the runs");
+}
+
+#[test]
+fn a_panic_of_a_native_function_does_not_leave_the_run_open() {
+    let mut env = FireEnv::new();
+    let mut unit = FireUnit::library();
+    unit.register_immutable_native_function(&mut env, "panic", |_| panic!("on purpose"))
+        .expect("registered");
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        run(&mut env, &unit, "panic(); return 0;")
+    }));
+    assert!(result.is_err());
+    env.collect_garbage().expect("collects");
+}

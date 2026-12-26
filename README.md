@@ -24,7 +24,7 @@ Fast - Simple - Extensible - Portable
 Fire is a programming language made to be embedded in Rust applications. This
 repository is the language itself: the lexer, the parser, the optimizer, the
 bytecode compiler and the virtual machine, as a Rust library with no
-dependencies. The core has no `print` and no `import`. The application that
+dependencies (in the browser, one: `web-time`). The core has no `print` and no `import`. The application that
 embeds it decides what a program can use.
 
 There is no executable here. To run `.fire` files, use
@@ -167,7 +167,7 @@ Int(6)
 | File | What it explains |
 |------|------------------|
 | [assignment.md](docs/assignment.md) | declarations, assignment, `++` and `--`, `as`, and the difference between `const` names and frozen values |
-| [embedding.md](docs/embedding.md) | for hosts: operator, call and access hooks, frozen values, reading a source that is being edited, calling Fire from Rust functions, threads, runtime errors, the call limit and the garbage collector |
+| [embedding.md](docs/embedding.md) | for hosts: operator, call and access hooks, frozen values, reading a source that is being edited, calling Fire from Rust functions, threads, runtime errors, the limits of calls and steps, the garbage collector, the heap and the browser |
 | [errors.md](docs/errors.md) | compile errors as the host receives them: message, detail, line, column and span |
 | [for_each.md](docs/for_each.md) | the `for each` loop over vectors and maps |
 | [maps.md](docs/maps.md) | map literals, keys, methods and order, and how objects are built |
@@ -190,10 +190,6 @@ cargo test
 
 The tests run on Linux, Windows and macOS on every push to the `dev` branch and
 on every pull request.
-
-## Status
-
-Version 0.1.0, in development. The language and the Rust API may still change.
 
 ## License
 

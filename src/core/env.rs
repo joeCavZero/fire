@@ -1,15 +1,16 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
-use std::time::Instant;
 
 use crate::core::binding::*;
 use crate::core::boxed::*;
 use crate::core::cell::*;
+use crate::core::clock::*;
 use crate::core::colour::*;
 use crate::core::error::*;
 use crate::core::frame::*;
 use crate::core::function::*;
 use crate::core::garbage_collector::*;
+use crate::core::heap::*;
 use crate::core::operation::*;
 use crate::core::position::*;
 use crate::core::runtime::*;
@@ -30,9 +31,15 @@ const DEFAULT_MAX_FRAMES: usize = 10_000;
 /// How many callers an error that leaves a thread names, innermost first.
 const MAX_CALL_POSITIONS: usize = 50;
 
+/// How many instructions of a thread the scheduler runs before it goes to the
+/// next one.
+const STEPS_PER_TURN: usize = 64;
+
 pub struct FireEnv {
-    heap: HashMap<FireHeapPtr, FireColouredValue>,
-    name_pool: HashMap<FireNamePoolPtr, String>,
+    heap: FireHeap,
+    /// The names, at the index their pointers hold.
+    name_pool: Vec<String>,
+    name_ptrs: HashMap<String, FireNamePoolPtr>,
     active_threads: HashSet<FireHeapPtr>,
     pinned: HashSet<FireHeapPtr>,
     garbage_collector_interval: std::time::Duration,
@@ -45,7 +52,14 @@ pub struct FireEnv {
     surviving_values: usize,
     surviving_bytes: usize,
     max_frames: usize,
-    next_heap_ptr: usize,
+    max_steps: Option<u64>,
+    /// How many more instructions the run in progress can execute.
+    steps_left: u64,
+    /// The first error of the run in progress for passing `max_steps`.
+    step_limit_error: Option<FireError>,
+    /// The runs in progress, one inside the other: the outermost comes from
+    /// the host, the others from native functions.
+    run_depth: usize,
     custom_access_cache: HashMap<FireNamePoolPtr, FireHeapPtr>,
     map_methods: HashMap<&'static str, FireHeapPtr>,
     /// Program-mode `var` / `const` globals whose initializer has not run yet,
@@ -56,8 +70,9 @@ pub struct FireEnv {
 impl FireEnv {
     pub fn new() -> Self {
         Self {
-            heap: HashMap::new(),
-            name_pool: HashMap::new(),
+            heap: FireHeap::new(),
+            name_pool: Vec::new(),
+            name_ptrs: HashMap::new(),
             pinned: HashSet::new(),
             garbage_collector_interval: std::time::Duration::from_secs(120),
             garbage_collector_min_values: DEFAULT_COLLECTOR_VALUES,
@@ -67,8 +82,11 @@ impl FireEnv {
             surviving_values: 0,
             surviving_bytes: 0,
             max_frames: DEFAULT_MAX_FRAMES,
+            max_steps: None,
+            steps_left: u64::MAX,
+            step_limit_error: None,
+            run_depth: 0,
             active_threads: HashSet::new(),
-            next_heap_ptr: 0,
             custom_access_cache: HashMap::new(),
             map_methods: HashMap::new(),
             uninitialized_globals: HashMap::new(),
@@ -137,11 +155,98 @@ impl FireEnv {
         self.max_frames = frames;
     }
 
-    pub fn heap(&self) -> &HashMap<FireHeapPtr, FireColouredValue> {
+    /// The most instructions a run can execute; `None`, the default, is no
+    /// limit. One more ends the run with `FireError::StepLimit`, which no `try`
+    /// handles, and with it every active thread.
+    ///
+    /// All the threads of the run count together, with what native functions
+    /// run inside it (`call_function_sync`, `run_isolated`). The limit is read
+    /// when a run starts. It does not interrupt a native function.
+    pub fn set_max_steps(&mut self, steps: Option<u64>) {
+        self.max_steps = steps;
+    }
+
+    /// Counts one instruction. False if the run cannot execute it.
+    pub(crate) fn take_step(&mut self) -> bool {
+        match self.steps_left.checked_sub(1) {
+            Some(left) => {
+                self.steps_left = left;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// The error for an instruction that `take_step` refused.
+    pub(crate) fn step_limit(&mut self, position: Option<FirePosition>) -> FireError {
+        let error = match position {
+            Some(position) => FireError::new_positioned_error(FireError::StepLimit, position),
+            None => FireError::StepLimit,
+        };
+
+        self.step_limit_error.get_or_insert(error).clone()
+    }
+
+    /// Does `work`, which executes Fire code, as a run or, inside one, as part
+    /// of it: only the outermost starts the count of `max_steps` again.
+    pub(crate) fn in_run<T>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> Result<T, FireError>,
+    ) -> Result<T, FireError> {
+        /// Ends the run, also when a native function panics.
+        struct Run<'a>(&'a mut FireEnv);
+
+        impl Drop for Run<'_> {
+            fn drop(&mut self) {
+                self.0.run_depth -= 1;
+            }
+        }
+
+        if self.run_depth == 0 {
+            self.steps_left = self.max_steps.unwrap_or(u64::MAX);
+            self.step_limit_error = None;
+        }
+
+        self.run_depth += 1;
+        let run = Run(self);
+        let result = work(&mut *run.0);
+        drop(run);
+
+        if self.run_depth > 0 {
+            return result;
+        }
+
+        // A native function may have hidden the error of what it ran.
+        match (self.step_limit_error.take(), result) {
+            (Some(_), Err(e)) if e.is_step_limit() => Err(e),
+            (Some(limit), _) => Err(limit),
+            (None, result) => result,
+        }
+    }
+
+    /// Collects now, for a host that knows a good moment, such as between two
+    /// frames. What only the host refers to must be pinned.
+    ///
+    /// Fails inside a native function: the values that it, or the instruction
+    /// that called it, is using may not be referred to by anything yet.
+    pub fn collect_garbage(&mut self) -> Result<(), FireError> {
+        if self.run_depth > 0 {
+            return Err(FireError::InvalidState(
+                "cannot collect garbage inside a native function: it may be using values that nothing refers to yet"
+                    .to_string(),
+            ));
+        }
+
+        self.mark_and_sweep();
+
+        Ok(())
+    }
+
+    pub fn heap(&self) -> &FireHeap {
         &self.heap
     }
 
-    pub fn heap_mut(&mut self) -> &mut HashMap<FireHeapPtr, FireColouredValue> {
+    pub fn heap_mut(&mut self) -> &mut FireHeap {
         &mut self.heap
     }
 
@@ -301,16 +406,63 @@ impl FireEnv {
         main_thread: FireHeapPtr,
         unit: &FireUnit,
     ) -> Result<FireBindedCell, FireError> {
+        self.in_run(|env| {
+            let result = env.schedule(main_thread, unit);
+
+            if let Some(limit) = env.step_limit_error.clone() {
+                env.fail_active_threads(limit);
+            }
+
+            result
+        })
+    }
+
+    /// Ends every active thread with `error`, so that none of them goes on in
+    /// the next run.
+    fn fail_active_threads(&mut self, error: FireError) {
+        for thread_ptr in std::mem::take(&mut self.active_threads) {
+            match self.get_thread_mut(thread_ptr) {
+                Ok(thread)
+                    if !matches!(
+                        thread.state,
+                        FireThreadState::Finished
+                            | FireThreadState::Failed
+                            | FireThreadState::Cancelled
+                    ) =>
+                {
+                    thread.fail(error.clone());
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn schedule(
+        &mut self,
+        main_thread: FireHeapPtr,
+        unit: &FireUnit,
+    ) -> Result<FireBindedCell, FireError> {
         let gc_interval = self.garbage_collector_interval;
-        let mut last_gc = std::time::Instant::now();
+        let mut last_gc = FireInstant::now();
+
+        // An interval of zero promises a collection between any two
+        // instructions.
+        let steps_per_turn = if gc_interval.is_zero() {
+            1
+        } else {
+            STEPS_PER_TURN
+        };
+
+        let mut threads: Vec<FireHeapPtr> = Vec::new();
 
         loop {
             if self.created_enough_to_collect() || last_gc.elapsed() >= gc_interval {
                 self.mark_and_sweep();
-                last_gc = std::time::Instant::now();
+                last_gc = FireInstant::now();
             }
 
-            let threads: Vec<FireHeapPtr> = self.active_threads.iter().cloned().collect();
+            threads.clear();
+            threads.extend(&self.active_threads);
 
             // Whether something happened, or will with time, in this pass.
             let mut any_running = false;
@@ -318,7 +470,7 @@ impl FireEnv {
             let mut waiting_for_thread = false;
             let mut waiting_for_resource = false;
 
-            for thread_ptr in threads {
+            for thread_ptr in threads.iter().copied() {
                 let state = match self.get_thread(thread_ptr) {
                     Ok(v) => v.state.clone(),
 
@@ -334,67 +486,51 @@ impl FireEnv {
                     FireThreadState::Running => {
                         any_running = true;
 
-                        match step_thread(self, thread_ptr, unit) {
-                            Ok(Some(result)) => {
-                                {
-                                    let thread = match self.get_thread_mut(thread_ptr) {
-                                        Ok(v) => v,
-                                        Err(e) => return Err(e),
-                                    };
-
+                        for _ in 0..steps_per_turn {
+                            match step(self, thread_ptr, unit) {
+                                Ok(Some(result)) => {
+                                    let thread = self.get_thread_mut(thread_ptr)?;
                                     thread.result = FireThreadResult::Returned(result.clone());
                                     thread.state = FireThreadState::Finished;
-                                }
 
-                                self.active_threads.remove(&thread_ptr);
+                                    self.active_threads.remove(&thread_ptr);
 
-                                if thread_ptr == main_thread {
-                                    return Ok(result);
-                                }
-                            }
-
-                            Ok(None) => {
-                                let should_yield = {
-                                    let thread = match self.get_thread_mut(thread_ptr) {
-                                        Ok(v) => v,
-                                        Err(e) => return Err(e),
-                                    };
-
-                                    if thread.quantum == 0 {
-                                        thread.quantum = 1;
-                                        true
-                                    } else {
-                                        false
+                                    if thread_ptr == main_thread {
+                                        return Ok(result);
                                     }
-                                };
 
-                                if should_yield {
-                                    continue;
-                                }
-                            }
-
-                            Err(e) => {
-                                let e = self.with_call_positions(thread_ptr, e);
-
-                                {
-                                    let thread = match self.get_thread_mut(thread_ptr) {
-                                        Ok(v) => v,
-                                        Err(e) => return Err(e),
-                                    };
-
-                                    // It never runs again: do not keep alive
-                                    // what its calls were using.
-                                    thread.frames = Vec::new();
-                                    thread.stack = Vec::new();
-
-                                    thread.result = FireThreadResult::Failed(Box::new(e.clone()));
-                                    thread.state = FireThreadState::Failed;
+                                    break;
                                 }
 
-                                self.active_threads.remove(&thread_ptr);
+                                Ok(None) => {
+                                    let thread = self.get_thread_mut(thread_ptr)?;
 
-                                if thread_ptr == main_thread {
-                                    return Err(e);
+                                    let yielded = thread.quantum == 0;
+                                    if yielded {
+                                        thread.quantum = 1;
+                                    }
+
+                                    let is_running =
+                                        matches!(thread.state, FireThreadState::Running);
+
+                                    if yielded || !is_running || self.created_enough_to_collect() {
+                                        break;
+                                    }
+                                }
+
+                                Err(e) => {
+                                    let e = self.with_call_positions(thread_ptr, e);
+
+                                    self.get_thread_mut(thread_ptr)?.fail(e.clone());
+                                    self.active_threads.remove(&thread_ptr);
+
+                                    // The limit of steps is of the whole run.
+                                    if thread_ptr == main_thread || self.step_limit_error.is_some()
+                                    {
+                                        return Err(e);
+                                    }
+
+                                    break;
                                 }
                             }
                         }
@@ -409,7 +545,7 @@ impl FireEnv {
                     FireThreadState::Sleeping(until) => {
                         any_running = true;
 
-                        if Instant::now() >= until {
+                        if FireInstant::now() >= until {
                             match self.get_thread_mut(thread_ptr) {
                                 Ok(thread) => {
                                     thread.state = FireThreadState::Running;
@@ -486,47 +622,26 @@ impl FireEnv {
         }
     }
 
-    fn next_name_ptr(&self) -> FireNamePoolPtr {
-        self.name_pool
-            .keys()
-            .max()
-            .map(|v| *v + FireNamePoolPtr(1).into())
-            .unwrap_or(FireNamePoolPtr(0))
-    }
-
-    fn next_heap_ptr(&mut self) -> FireHeapPtr {
-        while self.heap.contains_key(&FireHeapPtr(self.next_heap_ptr)) {
-            self.next_heap_ptr += 1;
-        }
-
-        let ptr = FireHeapPtr(self.next_heap_ptr);
-        self.next_heap_ptr += 1;
-        ptr
-    }
-
     pub fn ensure_pooled_name_ptr(&mut self, name: String) -> FireNamePoolPtr {
-        for (name_ptr, pooled_name) in &self.name_pool {
-            if pooled_name == &name {
-                return *name_ptr;
-            }
+        if let Some(name_ptr) = self.name_ptrs.get(&name) {
+            return *name_ptr;
         }
 
-        let name_ptr = self.next_name_ptr();
-        self.name_pool.insert(name_ptr, name);
+        let name_ptr = FireNamePoolPtr(self.name_pool.len());
+        self.name_pool.push(name.clone());
+        self.name_ptrs.insert(name, name_ptr);
         name_ptr
     }
 
     pub fn get_pooled_name(&self, name: FireNamePoolPtr) -> Option<&String> {
-        self.name_pool.get(&name)
+        self.name_pool.get(name.0)
     }
 
     pub fn create_heap_value(&mut self, value: FireValue) -> FireHeapPtr {
         self.created_values = self.created_values.saturating_add(1);
         self.created_bytes = self.created_bytes.saturating_add(estimated_size(&value));
 
-        let value_ptr = self.next_heap_ptr();
-        self.heap.insert(value_ptr, FireColoured::new(value));
-        value_ptr
+        self.heap.insert(FireColoured::new(value))
     }
 
     pub fn create_vector_from_cells(
@@ -543,15 +658,15 @@ impl FireEnv {
     }
 
     pub fn get_coloured_heap(&self, value: FireHeapPtr) -> Option<&FireColouredValue> {
-        self.heap.get(&value)
+        self.heap.get(value)
     }
 
     pub fn get_coloured_heap_mut(&mut self, value: FireHeapPtr) -> Option<&mut FireColouredValue> {
-        self.heap.get_mut(&value)
+        self.heap.get_mut(value)
     }
 
     pub fn get_heap(&self, value: FireHeapPtr) -> Option<&FireValue> {
-        match self.heap.get(&value) {
+        match self.heap.get(value) {
             Some(v) => Some(&v.value),
             None => None,
         }
@@ -560,7 +675,7 @@ impl FireEnv {
     /// Direct access to the value at `value`. It does **not** check whether the
     /// value is frozen: use `modify_heap` to change vectors, maps and objects.
     pub fn get_heap_mut(&mut self, value: FireHeapPtr) -> Option<&mut FireValue> {
-        match self.heap.get_mut(&value) {
+        match self.heap.get_mut(value) {
             Some(v) => Some(&mut v.value),
             None => None,
         }
@@ -600,7 +715,7 @@ impl FireEnv {
             _ => ptr,
         };
 
-        match self.heap.get(&ptr) {
+        match self.heap.get(ptr) {
             Some(slot) if slot.is_frozen() => Err(FireError::FrozenValue(match &slot.value {
                 FireValue::Box(FireBox::String(_)) => {
                     "strings are immutable: build a new one with '..'".to_string()
@@ -627,7 +742,7 @@ impl FireEnv {
                 _ => continue,
             };
 
-            let slot = match self.heap.get_mut(&ptr) {
+            let slot = match self.heap.get_mut(ptr) {
                 Some(slot) => slot,
                 None => return Err(FireError::HeapValueNotFound(ptr)),
             };
@@ -660,14 +775,14 @@ impl FireEnv {
     /// vector, map or object, or any string.
     pub fn is_frozen(&self, cell: &FireCell) -> bool {
         match self.resolve_cell(cell) {
-            FireCell::Reference(ptr) => self.heap.get(&ptr).is_some_and(|slot| slot.is_frozen()),
+            FireCell::Reference(ptr) => self.heap.get(ptr).is_some_and(|slot| slot.is_frozen()),
             _ => false,
         }
     }
 
     /// Replaces the value at `heap`, unless it is frozen or a string.
     pub fn assign_heap(&mut self, heap: FireHeapPtr, value: FireValue) -> Result<(), FireError> {
-        if self.heap.get(&heap).is_some_and(|slot| slot.is_frozen()) {
+        if self.heap.get(heap).is_some_and(|slot| slot.is_frozen()) {
             return self.check_can_modify(heap).map(|_| ());
         }
 
