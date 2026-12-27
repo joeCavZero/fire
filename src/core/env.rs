@@ -1152,14 +1152,18 @@ impl FireEnv {
             }
         };
 
-        let function = match self.get_heap(function_ptr) {
-            Some(FireValue::Box(FireBox::Function(function))) => function.clone(),
+        // Only what the call needs: cloning the function would copy its whole bytecode.
+        let params = match self.get_heap(function_ptr) {
+            Some(FireValue::Box(FireBox::Function(function))) => match function {
+                FireFunction::Native(_) => None,
+                FireFunction::Bytecode(function) => Some(function.params.clone()),
+            },
             Some(_) => return Err(FireError::ExpectedFunction),
             None => return Err(FireError::HeapValueNotFound(function_ptr)),
         };
 
-        match function {
-            FireFunction::Native(_) => {
+        match params {
+            None => {
                 // Native ainda não tem metadado de quantidade esperada.
                 // Então mantém comportamento dinâmico: passa tudo que foi enviado.
                 match self.pop_thread_stack_at(thread, args_count) {
@@ -1182,7 +1186,7 @@ impl FireEnv {
                 Ok(())
             }
 
-            FireFunction::Bytecode(func_btc) => {
+            Some(params) => {
                 let args =
                     match self.get_thread_latest_n_binded_stated_cells_cloned(thread, args_count) {
                         Ok(v) => v,
@@ -1194,7 +1198,7 @@ impl FireEnv {
                     Err(e) => return Err(e),
                 };
 
-                match func_btc.params {
+                match params {
                     FireBytecodeFunctionParams::Fixed(expected_count) => {
                         // Usa só os argumentos necessários.
                         // Se faltar, completa com nil.
